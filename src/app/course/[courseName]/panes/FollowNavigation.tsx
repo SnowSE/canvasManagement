@@ -2,8 +2,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { showPane, usePanes } from "@/components/panes/PaneStrip";
-import { isShown, viewOf } from "@/components/panes/paneStore";
 import { currentItemFromPath } from "../currentItem";
+import { itemPanes, revisitsItem } from "./itemPanes";
 import { parseLayout } from "@/components/panes/paneLink";
 import { coursePanes, itemLinkLayout, paneLetters } from "./coursePanes";
 import { paneDocKey } from "@/components/panes/paneStore";
@@ -75,6 +75,22 @@ export function FollowNavigation() {
       router.navigate({ to: path as any });
     });
   }, [popOut, pathname, router]);
+  const showItem = () => {
+    const shows = itemPanes(panes);
+    if (shows && "expand" in shows) setCollapsed(shows.expand, false);
+    else if (shows) show(...shows.show);
+  };
+  // a click on a link to the item already showing goes nowhere, so the click shows it
+  useEffect(() => {
+    if (popOut || narrow) return;
+    const clicked = (e: MouseEvent) => {
+      const link = (e.target as Element | null)?.closest?.("a[href]");
+      if (link && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && revisitsItem(new URL((link as HTMLAnchorElement).href).pathname, location.pathname)) showItem();
+    };
+    // captured, before the app handles the click: that re-renders, which replaces this listener mid-click, and one added then misses the click
+    document.addEventListener("click", clicked, true);
+    return () => document.removeEventListener("click", clicked, true);
+  });
   // the path acted on, on a phone: the first run is during hydration, when
   // the window still counts as wide, so it's acted on once the phone layout is known
   const actedOn = useRef<string>(undefined);
@@ -86,18 +102,9 @@ export function FollowNavigation() {
       actedOn.current = pathname;
     } else if (previous.current && previous.current !== pathname) {
       // going to an item (within the app: a page loaded or reloaded keeps the panes as they
-      // were) shows it, as the item page of old did: an Editor or Preview already open is
-      // enough; one of them alone on the page but collapsed is expanded; otherwise (both
-      // collapsed, or neither on the page) both are added at the end of the row. Back to
-      // the course page: the calendar.
-      if (onItem) {
-        const onPage = panes.filter((p) => ["editor", "preview"].includes(viewOf(p.id)) && !p.hidden);
-        if (onPage.some(isShown)) {
-          // enough
-        } else if (onPage.length === 1) setCollapsed(onPage[0].id, false);
-        // the views' own panes (off the page, say) come on where they stand, room made for both at once
-        else show(...["editor", "preview"].flatMap((view) => panes.find((p) => viewOf(p.id) === view)?.id ?? []));
-      } else showPane("calendar");
+      // were) shows it (see itemPanes); back to the course page: the calendar
+      if (onItem) showItem();
+      else showPane("calendar");
     }
     previous.current = pathname;
     // the actions are fresh each render; the path and the layout are what matter
