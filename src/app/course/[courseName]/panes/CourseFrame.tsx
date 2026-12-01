@@ -170,8 +170,7 @@ export function CourseFrameWithPanes({ children }: { children: ReactNode }) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       onShowPane={popOut ? (view) => router.navigate({ to: pathname as any, search: { pane: view } as any }) : undefined}
       // some views are better off in a window of their own: a link to one opens that
-      popsOut={(view) => !!coursePanes.find((p) => p.id === view)?.popOut}
-      onPopOut={(view) => openPopOut(pathname, view)}
+      fillsRow={(view) => !!coursePanes.find((p) => p.id === view)?.fillsRow}
       letters={paneLetters}
     >
       <CourseFrame>{children}</CourseFrame>

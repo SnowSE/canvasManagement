@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carriesOn, comingBack, dragEdge, gainsFromAsked, Effect, fit, fitAsked, growOrShrink, roomOf, rowAsked, windowGain, Layout, LetGo, makeRoom, openPanes, pushEdge, resize, restore, Row, Slab } from "./cascade";
+import { carriesOn, comingBack, dragEdge, gainsFromAsked, Effect, fit, fitAsked, growOrShrink, roomOf, rowAsked, windowGain, Layout, LetGo, makeRoom, maximize, closePanes, collapsePanes, openPanes, pushEdge, resize, restore, Row, Slab } from "./cascade";
 
 // modules, calendar, editor and preview open, 500 wide, each 100 past its narrowest; bars 20 wide, no gaps
 const row: Layout = {
@@ -240,4 +240,17 @@ describe("what a wider window would bring back", () => {
     ]);
     expect(comingBack([])).toEqual([]);
   });
+});
+
+describe("a pane opened to fill the row (a view that used to open in a window), then closed", () => {
+  const withCompare = edit({}, {}, { ...row, slabs: [...row.slabs, { id: "compare", width: 600, minWidth: 400, maxWidth: 700, collapsed: false, hidden: true }] });
+  const filled = maximize(withCompare, "compare", []);
+  const open = (l: Layout) => l.slabs.filter((s) => !s.collapsed && !s.hidden).map((s) => s.id);
+  rules([
+    ["is the only open pane, past its widest", () => [open(filled.layout), filled.layout.slabs.at(-1)!.width > 700], [["compare"], true]],
+    ["closed, gives the row back as it was", () => look(closePanes(filled.layout, ["compare"], filled.records).layout), look(withCompare)],
+    ["collapsed, gives the row back too, itself a bar", () => look(collapsePanes(filled.layout, ["compare"], filled.records).layout), look(withCompare).replace("preview500 compare-", "preview480 compare_")], // its bar takes room
+    ["closed, has nothing left waiting", () => closePanes(filled.layout, ["compare"], filled.records).records, []],
+    ["already open, fills the row too", () => open(maximize(edit({ compare: { hidden: false } }, {}, withCompare), "compare", []).layout), ["compare"]],
+  ]);
 });

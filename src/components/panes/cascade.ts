@@ -153,6 +153,31 @@ export function openPanes(layout: Layout, ids: string[], records: Effect[]): Cha
 }
 
 /**
+ * The pane `id` open (see openPanes) and as wide as the row can make it,
+ * past its widest: a view that would otherwise need a window of its own.
+ * What gave way waits, so closing it (see closePanes) gives the row back.
+ */
+export function maximize(layout: Layout, id: string, records: Effect[]): Changed {
+  const opened = openPanes(layout, [id], records) ?? { layout, records };
+  return resize(opened.layout, id, Infinity, opened.records);
+}
+
+/** The panes `ids` off the page, and what was waiting brought back into the room they free (see restore). */
+export const closePanes = (layout: Layout, ids: string[], records: Effect[]) => giveBack(layout, ids, records, "hidden");
+
+/** The panes `ids` collapsed to their bars, and what was waiting brought back into the room they free (see restore). */
+export const collapsePanes = (layout: Layout, ids: string[], records: Effect[]) => giveBack(layout, ids, records, "collapsed");
+
+function giveBack(layout: Layout, ids: string[], records: Effect[], to: "hidden" | "collapsed"): Changed {
+  const going = layout.slabs.filter((s) => ids.includes(s.id) && !s.hidden && !(to === "collapsed" && s.collapsed));
+  const taken = (s: Slab) => (s.collapsed ? layout.bar : s.width) + layout.gap;
+  const left = to === "hidden" ? 0 : layout.bar + layout.gap;
+  const freed = going.reduce((sum, s) => sum + taken(s) - left, 0);
+  const slabs = layout.slabs.map((s) => (going.includes(s) ? { ...s, [to]: true } : s));
+  return restore({ ...layout, slabs, free: layout.free + freed }, records);
+}
+
+/**
  * The row fitted to its room after anything changed it: wider than the
  * room (`free` below zero, past a pixel of rounding), the first open pane
  * keeps its width and the rest give way (see makeRoom), a narrowing of a

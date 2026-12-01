@@ -58,8 +58,8 @@ export type CoursePane = {
   offByDefault?: boolean;
   /** Listed below the view menus' divider, off the icon stacks, until the user moves it. */
   belowDivider?: boolean;
-  /** A link to this view opens it in its own window rather than a pane. */
-  popOut?: boolean;
+  /** A link to this view opens it as wide as the row can make it, the others giving way until it is closed (see maximize). */
+  fillsRow?: boolean;
   /** Memoized where it's expensive: the frame re-renders on every navigation. */
   Content: ComponentType<PaneContext>;
 };
@@ -217,7 +217,7 @@ export const coursePanes: CoursePane[] = [
   },
   {
     id: "settings",
-    popOut: true,
+    fillsRow: true,
     offByDefault: true,
     defaultWidth: 700,
     label: "Settings",
@@ -237,7 +237,7 @@ export const coursePanes: CoursePane[] = [
   },
   {
     id: "compare",
-    popOut: true,
+    fillsRow: true,
     belowDivider: true,
     offByDefault: true,
     defaultWidth: 500,
@@ -284,7 +284,7 @@ export const coursePanes: CoursePane[] = [
   },
   {
     id: "import",
-    popOut: true,
+    fillsRow: true,
     belowDivider: true,
     offByDefault: true,
     defaultWidth: 700,
@@ -306,7 +306,7 @@ export const coursePanes: CoursePane[] = [
   },
   {
     id: "errors",
-    popOut: true,
+    fillsRow: true,
     belowDivider: true,
     offByDefault: true,
     defaultWidth: 600,

@@ -24,7 +24,7 @@ const writePaneDoc = (json: string) => {
   sessionStorage.setItem(paneDocKey, json);
   remember(paneDocKey, json);
 };
-import { Effect, fit, fitAsked, growOrShrink, Layout, Limits, openPanes, gainsFromAsked, roomOf, rowAsked, windowGain } from "./cascade";
+import { closePanes, collapsePanes, Effect, fit, fitAsked, growOrShrink, Layout, Limits, maximize, openPanes, gainsFromAsked, roomOf, rowAsked, windowGain } from "./cascade";
 import { measureLayout } from "./measureRow";
 import { isShown, paneActions, PaneDoc, paneDocKey, PaneSpec, PaneView, freeId, parseDoc, showingPane, viewOf, viewPanes } from "./paneStore";
 import { showWidths } from "./useEdgeDrag";
@@ -104,16 +104,14 @@ const subscribeToNothing = () => () => {};
 export function PaneStrip({
   children,
   onShowPane,
-  popsOut,
-  onPopOut,
+  fillsRow,
   letters,
 }: {
   children: ReactNode;
   /** A window that shows one view (a pop-out): what a link to a view does instead, and the layout is never written. */
   onShowPane?: (view: string) => void;
   /** Views a link opens in a window of their own instead of a pane. */
-  popsOut?: (view: string) => boolean;
-  onPopOut?: (view: string) => void;
+  fillsRow?: (view: string) => boolean;
   /** Each view's letter in a layout link (see paneLink), letter first. */
   letters?: Record<string, string>;
 }) {
@@ -154,15 +152,23 @@ export function PaneStrip({
   // child's effect runs (a page url that shows a pane does so as it mounts)
   useLayoutEffect(() => {
     opener = onShowPane ?? ((view, here) => {
-      if (!here && popsOut?.(view) && onPopOut) return onPopOut(view);
+      // a view of its own (Settings, Compare...) fills the row: closing it gives the row back (see maximize)
+      const fills = !here && !narrow && fillsRow?.(view);
       // before the panes have registered (a page url that shows a pane, as the page loads), the document says what is on the page
       if (!panes.length) {
         const doc = parseDoc(readPaneDoc());
         const ids = [...Object.keys(doc.panes ?? {}), ...(doc.added ?? []), view];
         return update((d) => (doc.panes?.[view]?.hidden ? paneActions.add(d, ids, view) : paneActions.show(d, view)));
       }
-      const pane = panes.find((p) => viewOf(p.id) === view && !p.hidden);
+      const pane = panes.find((p) => viewOf(p.id) === view && !p.hidden) ?? (fills ? panes.find((p) => viewOf(p.id) === view) : undefined);
       if (!pane) return update((d) => paneActions.add(d, panes.map((p) => p.id), view));
+      if (fills) {
+        const l = measureLayout(panes, lead);
+        return update((d) => {
+          const filled = maximize(l, pane.id, d.displaced ?? []);
+          return paneActions.applyLayout(d, filled.layout, filled.records);
+        });
+      }
       update((d) => openWithRoom(d, narrow ? undefined : measureLayout(panes, lead), [pane.id]));
     });
     return () => {
@@ -364,13 +370,24 @@ export function usePanes() {
       setPreviewing(null);
       update((d) => Object.entries(limits).reduce((x, [id, l]) => paneActions.setLimits(x, id, l), paneActions.applyLayout(d, next, remaining)));
     },
-    /** These panes closed as × closes them (see paneActions.close). */
-    close: (which: string[]) => update((d) => paneActions.close(paneActions.forget(frozen(d)), which)),
+    /** These panes closed as × closes them (see paneActions.close), what was waiting brought back (see closePanes). */
+    close: (which: string[]) => {
+      // what was waiting comes back into the room they free (a pane opened to fill the row, closed, gives the row back)
+      const l = narrow ? undefined : layout();
+      const closed = l && closePanes(l, which, records);
+      update((d) => paneActions.close(closed ? paneActions.applyLayout(d, closed.layout, closed.records) : paneActions.forget(frozen(d)), which));
+    },
     /** The pane showing another view instead, in its place (see paneActions.switchView). */
     switchView: (id: string, view: string) => update((d) => paneActions.switchView(paneActions.forget(d), ids, id, view)),
-    /** Opening makes room as a drag would (see openWithRoom); closing only shifts the others. */
+    /** Opening makes room as a drag would (see openWithRoom); collapsing brings back what was waiting (see collapsePanes). */
     setCollapsed: (id: string, collapsed: boolean) => {
-      if (collapsed || narrow) return update((d) => paneActions.setCollapsed(paneActions.forget(frozen(d)), id, collapsed));
+      if (narrow) return update((d) => paneActions.setCollapsed(paneActions.forget(frozen(d)), id, collapsed));
+      if (collapsed) {
+        // what was waiting comes back into the room it frees, as for × (see collapsePanes)
+        const l = layout();
+        const done = l && collapsePanes(l, [id], records);
+        return update((d) => (done ? paneActions.applyLayout(d, done.layout, done.records) : paneActions.setCollapsed(paneActions.forget(frozen(d)), id, true)));
+      }
       const l = layout();
       update((d) => openWithRoom(d, l, [id]));
     },
