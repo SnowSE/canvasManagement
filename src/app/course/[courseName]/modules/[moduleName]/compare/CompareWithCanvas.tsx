@@ -29,7 +29,7 @@ import {
   useSendQuestionToCanvasMutation,
 } from "@/features/canvas/hooks/canvasQuizHooks";
 import { useCanvasModuleNames } from "@/features/canvas/hooks/canvasModuleHooks";
-import { checkQuizQuestions, questionRow, questionsMoveAlone } from "@/app/course/[courseName]/calendar/day/quizQuestionSync";
+import { checkQuizQuestions, questionMoveTitle, questionRow, questionsMoveAlone } from "@/app/course/[courseName]/calendar/day/quizQuestionSync";
 import { LocalQuiz } from "@/features/local/quizzes/models/localQuiz";
 import { LocalCourseSettings } from "@/features/local/course/localCourseSettings";
 import {
@@ -51,6 +51,10 @@ import {
   diffNormalizedHtml,
   diffSides,
 } from "@/services/utils/htmlTextDiff";
+
+/** Whether a row moves as one of the quiz's questions: one of them, or one sent or pulled as a new question. */
+const moves = (questions: SyncField[], f: SyncField) =>
+  questions.some((q) => [q, q.asNew?.send, q.asNew?.pull].some((x) => x?.key === f.key));
 
 const sectionLabels: Record<SyncSection, string> = {
   modules: "Modules",
@@ -257,9 +261,9 @@ export function CompareQuizWithCanvas({
       canvasQuiz &&
       pulling((fields) => {
         const settingsPulled = pullFromCanvas("quiz", quiz, canvasQuiz, fields, settings, descriptionRenderer("quiz", quiz, settings, { assignments: canvasAssignments, quizzes: canvasQuizzes }));
-        const questions = fields.filter((f) => movable.some((m) => m.key === f.key));
+        const questions = fields.filter((f) => moves(movable, f));
         return {
-          item: { ...settingsPulled.item, questions: pullQuestions(quiz.questions, canvasQuestions ?? [], questions.map((f) => questionRow(f)!)) },
+          item: { ...settingsPulled.item, questions: pullQuestions(quiz.questions, canvasQuestions ?? [], questions.map((f) => questionRow(f)!), movable.map((f) => questionRow(f)!)) },
           pulled: [...settingsPulled.pulled, ...questions],
           left: settingsPulled.left.filter((f) => !questions.includes(f)),
         };
@@ -313,8 +317,8 @@ export function CompareQuizWithCanvas({
         send && {
           sent: [...send.sent, ...movable],
           onSend: (fields) => {
-            const questions = fields.filter((f) => movable.includes(f));
-            const rest = fields.filter((f) => !movable.includes(f));
+            const questions = fields.filter((f) => moves(movable, f));
+            const rest = fields.filter((f) => !moves(movable, f));
             if (rest.length) sendRows.mutate(send.bodyFor(rest));
             for (const f of questions) sendQuestion.mutate({ quiz, canvasQuiz: canvasQuiz!, row: questionRow(f)!, canvasQuestions: canvasQuestions! }, { onSuccess: () => refetchQuestions() });
           },
@@ -761,21 +765,39 @@ const FieldsTable: FC<{
   onMove?: (to: "canvas" | "file", field: SyncField) => void;
 }> = ({ fields, title, canvasLabel = "Canvas now", pullable = [], sendable = [], onMove }) => {
   // a thin translucent slab over the cell's inner edge, toward the other side (it takes no room): the file's right edge sends, Canvas's left edge pulls
-  const slab = (f: SyncField, to: "canvas" | "file") => (
+  // a question that differs has two per side: the top half replaces, the bottom half (+) goes as a new question
+  const slab = (f: SyncField, to: "canvas" | "file", half?: "top" | "bottom") => (
     <button
       className={
         // !p-0: the global button padding would squeeze the arrow out of a slab this thin
-        "unstyled !p-0 absolute inset-y-0 w-4 flex items-center justify-center rounded-sm text-slate-100 hover:bg-blue-700/80 hover:text-white " +
+        "unstyled !p-0 absolute w-4 flex items-center justify-center rounded-sm text-slate-100 hover:bg-blue-700/80 hover:text-white " +
+        (half === "top" ? "top-0 h-1/2 " : half === "bottom" ? "bottom-0 h-1/2 " : "inset-y-0 ") +
         (to === "canvas" ? "right-0 " : "left-0 ") +
         (f.same ? "opacity-0 group-hover:opacity-100 focus:opacity-100 bg-slate-500/25" : "bg-slate-500/35")
       }
-      title={to === "canvas" ? `Send to Canvas: Canvas's ${f.label.toLowerCase()} becomes the file's…` : `Pull into the file: the file's ${f.label.toLowerCase()} becomes Canvas's…`}
+      title={
+        questionRow(f)
+          ? questionMoveTitle(questionRow(f)!, to)
+          : to === "canvas"
+            ? `Send to Canvas: Canvas's ${f.label.toLowerCase()} becomes the file's…`
+            : `Pull into the file: the file's ${f.label.toLowerCase()} becomes Canvas's…`
+      }
       aria-label={to === "canvas" ? `Send ${f.label} to Canvas` : `Pull ${f.label} from Canvas`}
       onClick={() => onMove?.(to, f)}
     >
+      {half === "bottom" && <span className="text-[10px] leading-none">+</span>}
       <ArrowIcon to={to} />
     </button>
   );
+  const slabs = (f: SyncField, to: "canvas" | "file") =>
+    f.asNew ? (
+      <>
+        {slab(f, to, "top")}
+        {slab(to === "canvas" ? f.asNew.send : f.asNew.pull, to, "bottom")}
+      </>
+    ) : (
+      slab(f, to)
+    );
   const has = (list: SyncField[], f: SyncField) => list.some((x) => x.key === f.key);
   const rows = fields.filter((f) => f.section !== "description");
   return (
@@ -832,14 +854,14 @@ const FieldsTable: FC<{
                   </td>
                   <td className="align-top relative">
                     <Cell field={f} side="local" />
-                    {has(sendable, f) && slab(f, "canvas")}
+                    {has(sendable, f) && slabs(f, "canvas")}
                   </td>
                   <td className="text-center text-slate-600 align-top whitespace-nowrap">
                     {/* a difference that can't move alone goes with the whole item: Update in Canvas, in the editor's footer */}
                     {!f.same && !has(pullable, f) && !has(sendable, f) && <span title="This row goes with the whole item: Update in Canvas, in the editor's footer">≠</span>}
                   </td>
                   <td className="align-top relative">
-                    {has(pullable, f) && slab(f, "file")}
+                    {has(pullable, f) && slabs(f, "file")}
                     <Cell field={f} side="canvas" />
                   </td>
                   <td className="text-end align-top">

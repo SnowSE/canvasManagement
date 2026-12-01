@@ -61,6 +61,8 @@ export interface SyncField {
   same: boolean;
   /** Short sentence for the calendar tooltip; empty when the field matches. */
   message: string;
+  /** A question that differs: the rows that move each side as a new question instead of replacing the other. */
+  asNew?: { send: SyncField; pull: SyncField };
 }
 
 export interface SyncDescription {

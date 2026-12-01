@@ -104,12 +104,25 @@ export function sendToCanvas(type: "assignment" | "quiz" | "page", whole: Record
  * where Canvas has it, one only the file has is taken out. The other
  * questions are left exactly as they are.
  */
-export function pullQuestions(questions: LocalQuizQuestion[], canvasQuestions: CanvasQuizQuestion[], rows: { local?: number; canvas?: number }[]) {
-  const replaced = new Map(rows.filter((r) => r.local !== undefined && r.canvas !== undefined).map((r) => [r.local!, convertQuestion(canvasQuestions[r.canvas!])]));
-  const removed = new Set(rows.filter((r) => r.canvas === undefined).map((r) => r.local!));
-  const kept = questions.map((q, i) => replaced.get(i) ?? q).filter((_, i) => !removed.has(i));
+/**
+ * The file's questions with `rows` taken from Canvas, the rest as they are: a
+ * paired row takes Canvas's version, a file-only row is removed, and a
+ * Canvas-only row is added after the question holding the Canvas question
+ * before it (`pairs`: every question row of the comparison).
+ */
+export function pullQuestions(questions: LocalQuizQuestion[], canvasQuestions: CanvasQuizQuestion[], rows: { local?: number; canvas?: number }[], pairs: { local?: number; canvas?: number }[]) {
+  const pulled = (r: { local?: number; canvas?: number }) => rows.some((p) => p.local === r.local && p.canvas === r.canvas);
+  const canvasOf = new Map(pairs.filter((r) => r.local !== undefined && r.canvas !== undefined).map((r) => [r.local!, r.canvas!]));
+  const kept = questions
+    .map((question, local) => ({ question, local, canvas: canvasOf.get(local) }))
+    .filter(({ local }) => !pulled({ local }))
+    .map((q) => (q.canvas !== undefined && pulled(q) ? { ...q, question: convertQuestion(canvasQuestions[q.canvas]) } : q));
   return rows
     .filter((r) => r.local === undefined)
     .sort((a, b) => a.canvas! - b.canvas!)
-    .reduce((next, r) => [...next.slice(0, r.canvas!), convertQuestion(canvasQuestions[r.canvas!]), ...next.slice(r.canvas!)], kept);
+    .reduce((next, r) => {
+      const before = next.findLastIndex((q) => q.canvas !== undefined && q.canvas < r.canvas!);
+      return [...next.slice(0, before + 1), { question: convertQuestion(canvasQuestions[r.canvas!]), local: -1, canvas: r.canvas }, ...next.slice(before + 1)];
+    }, kept)
+    .map((q) => q.question);
 }

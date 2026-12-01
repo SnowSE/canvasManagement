@@ -167,95 +167,73 @@ function withBlankNames(
   );
 }
 
+/** One side of a question, as the compare rows show it (`html` and `type` to compare by). */
+type QuestionSide = { type: string; points: string; group: string; text: string; answers: string; feedback: string; html: string };
+
+const feedbackLines = (correct?: string, incorrect?: string, neutral?: string) =>
+  [correct && `+ ${plainText(correct)}`, incorrect && `- ${plainText(incorrect)}`, neutral && `... ${plainText(neutral)}`]
+    .filter(Boolean)
+    .join("\n") || UNSET;
+
+function localSide(question: LocalQuizQuestion, settings: LocalCourseSettings): QuestionSide {
+  const html = markdownToHTMLSafe({ markdownString: getQuestionTextForCanvas(question), settings });
+  return {
+    type: getQuestionTypeForCanvas(question),
+    points: String(question.points),
+    group: groupLabel(question.group && { name: question.group.name, pick: question.group.pickCount }),
+    text: plainText(html),
+    answers: localAnswerLines(question, settings).join("\n") || UNSET,
+    feedback: feedbackLines(question.correctComments, question.incorrectComments, question.neutralComments),
+    html,
+  };
+}
+
+function canvasSide(question: CanvasQuizQuestion, html = question.question_text ?? "", answers = canvasAnswerLines(question)): QuestionSide {
+  return {
+    type: question.question_type,
+    points: String(question.points_possible ?? UNSET),
+    group: groupLabel(question.quiz_group && { name: question.quiz_group.name, pick: question.quiz_group.pick_count }),
+    text: plainText(html),
+    answers: answers.join("\n") || UNSET,
+    feedback: feedbackLines(question.correct_comments, question.incorrect_comments, question.neutral_comments),
+    html,
+  };
+}
+
+/** The parts of a question, file against Canvas; a side without the question is all unset. */
+function aspectsOf(local?: QuestionSide, canvas?: QuestionSide): Aspect[] {
+  const aspect = (name: string, value: (side: QuestionSide) => string, same = (l: QuestionSide, c: QuestionSide) => value(l) === value(c)) => ({
+    name,
+    local: local ? value(local) : UNSET,
+    canvas: canvas ? value(canvas) : UNSET,
+    same: !!local && !!canvas && same(local, canvas),
+  });
+  return [
+    aspect("type", (side) => typeLabel(side.type), (l, c) => l.type === c.type),
+    aspect("points", (side) => side.points),
+    aspect("group", (side) => side.group),
+    aspect("text", (side) => side.text, (l, c) => removeHtmlDetails(l.html) === removeHtmlDetails(c.html)),
+    aspect("answers", (side) => side.answers),
+    aspect("feedback", (side) => side.feedback),
+  ];
+}
+
 function compareQuestion(
   question: LocalQuizQuestion,
   canvasQuestion: CanvasQuizQuestion,
   settings: LocalCourseSettings,
   ignoreAnswerOrder: boolean,
 ): Aspect[] {
-  const localHtml = markdownToHTMLSafe({
-    markdownString: getQuestionTextForCanvas(question),
-    settings,
-  });
-  const canvasHtml = withBlankNames(
-    question,
-    localHtml,
-    canvasQuestion.question_text ?? "",
+  const local = localSide(question, settings);
+  const canvasAnswers = canvasAnswerLines(canvasQuestion);
+  return aspectsOf(
+    local,
+    canvasSide(
+      canvasQuestion,
+      withBlankNames(question, local.html, canvasQuestion.question_text ?? ""),
+      ignoreAnswerOrder ? inOrderOf(localAnswerLines(question, settings), canvasAnswers) : canvasAnswers,
+    ),
   );
-  const localType = getQuestionTypeForCanvas(question);
-  const localAnswers = localAnswerLines(question, settings);
-  const canvasAnswers = ignoreAnswerOrder
-    ? inOrderOf(localAnswers, canvasAnswerLines(canvasQuestion))
-    : canvasAnswerLines(canvasQuestion);
-  const feedback = (correct?: string, incorrect?: string, neutral?: string) =>
-    [
-      correct && `+ ${plainText(correct)}`,
-      incorrect && `- ${plainText(incorrect)}`,
-      neutral && `... ${plainText(neutral)}`,
-    ]
-      .filter(Boolean)
-      .join("\n");
-  const localFeedback = feedback(
-    question.correctComments,
-    question.incorrectComments,
-    question.neutralComments,
-  );
-  const canvasFeedback = feedback(
-    canvasQuestion.correct_comments,
-    canvasQuestion.incorrect_comments,
-    canvasQuestion.neutral_comments,
-  );
-  const localGroup = groupLabel(
-    question.group && {
-      name: question.group.name,
-      pick: question.group.pickCount,
-    },
-  );
-  const canvasGroup = groupLabel(
-    canvasQuestion.quiz_group && {
-      name: canvasQuestion.quiz_group.name,
-      pick: canvasQuestion.quiz_group.pick_count,
-    },
-  );
-
-  return [
-    {
-      name: "type",
-      local: typeLabel(localType),
-      canvas: typeLabel(canvasQuestion.question_type),
-      same: localType === canvasQuestion.question_type,
-    },
-    {
-      name: "points",
-      local: String(question.points),
-      canvas: String(canvasQuestion.points_possible ?? UNSET),
-      same: question.points === canvasQuestion.points_possible,
-    },
-    {
-      name: "group",
-      local: localGroup,
-      canvas: canvasGroup,
-      same: localGroup === canvasGroup,
-    },
-    {
-      name: "text",
-      local: plainText(localHtml),
-      canvas: plainText(canvasHtml),
-      same: removeHtmlDetails(localHtml) === removeHtmlDetails(canvasHtml),
-    },
-    {
-      name: "answers",
-      local: localAnswers.join("\n") || UNSET,
-      canvas: canvasAnswers.join("\n") || UNSET,
-      same: localAnswers.join("\n") === canvasAnswers.join("\n"),
-    },
-    {
-      name: "feedback",
-      local: localFeedback || UNSET,
-      canvas: canvasFeedback || UNSET,
-      same: localFeedback === canvasFeedback,
-    },
-  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -271,10 +249,11 @@ function compareQuestion(
 /** How alike two questions must be to count as the same question edited. */
 const SAME_QUESTION = 0.5;
 
+// symbols count: "2 + 4" and "2 * 4" are different questions
 const words = (text: string) =>
-  text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  text.toLowerCase().match(/[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? [];
 
-/** Dice coefficient over word multisets: 1 for the same words, 0 for none shared. */
+/** Dice coefficient over word (and symbol) multisets: 1 for the same words, 0 for none shared. */
 function wordSimilarity(a: string, b: string) {
   if (a === b) return 1;
   const aw = words(a);
@@ -326,10 +305,13 @@ export function alignQuestions(
   const n = local.length;
   const m = canvas.length;
   const similarity = local.map((l) => canvas.map((c) => questionSimilarity(l, c)));
-  // a real match is worth far more than a rewritten-in-place pair, which is
-  // only worth taking when it costs no real match
+  // an identical pair outweighs any number of edited ones (or a look-alike
+  // added to the file would shift each question onto the next as an "edit");
+  // an edited pair outweighs rewritten-in-place ones, taken only when they
+  // cost no match
+  const identical = 2 * (n + m) + 1;
   const pairScore = (i: number, j: number) =>
-    similarity[i][j] >= SAME_QUESTION ? 1 + similarity[i][j] : 0.001;
+    similarity[i][j] === 1 ? identical : similarity[i][j] >= SAME_QUESTION ? 1 + similarity[i][j] : 0.001;
 
   const best = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = 1; i <= n; i++)
@@ -486,13 +468,14 @@ function compareQuestions(
     }),
   );
   const rows = alignQuestions(
+    // type and points count with the answers: of two questions that read alike, the one with Canvas's points is Canvas's
     questions.map((question, i) => ({
       text: plainText(localHtml[i]),
-      answers: localAnswerLines(question, settings).join("\n"),
+      answers: [getQuestionTypeForCanvas(question), `points ${question.points}`, ...localAnswerLines(question, settings)].join("\n"),
     })),
     canvasQuestions.map((question) => ({
       text: plainText(question.question_text),
-      answers: canvasAnswerLines(question).join("\n"),
+      answers: [question.question_type, `points ${question.points_possible}`, ...canvasAnswerLines(question)].join("\n"),
     })),
   );
 
@@ -527,8 +510,8 @@ function compareQuestions(
       return {
         field: {
           ...base,
-          label: `Question ${number}`,
-          local: excerpt(plainText(localHtml[row.local])),
+          label: `Question ${number} · ${typeLabel(getQuestionTypeForCanvas(questions[row.local]))}`,
+          local: wholeQuestion(aspectsOf(localSide(questions[row.local], settings)), "local"),
           canvas: UNSET,
           same: false,
           message: `question ${number} not in canvas`,
@@ -540,9 +523,9 @@ function compareQuestions(
       return {
         field: {
           ...base,
-          label: `Canvas question ${number}`,
+          label: `Canvas question ${number} · ${typeLabel(canvasQuestions[row.canvas].question_type)}`,
           local: UNSET,
-          canvas: excerpt(plainText(canvasQuestions[row.canvas].question_text)),
+          canvas: wholeQuestion(aspectsOf(undefined, canvasSide(canvasQuestions[row.canvas])), "canvas"),
           same: false,
           message: `canvas question ${number} is not in the file`,
         },
@@ -572,18 +555,25 @@ function compareQuestions(
       });
     const different = aspects.filter((a) => !a.same);
     const label = `Question ${number} · ${typeLabel(getQuestionTypeForCanvas(question))}`;
+    const field: SyncField = {
+      ...base,
+      label,
+      local: wholeQuestion(aspects, "local"),
+      canvas: wholeQuestion(aspects, "canvas"),
+      same: different.length === 0,
+      message:
+        different.length === 0
+          ? ""
+          : `question ${number} ${different.map((a) => a.name).join(", ")} different`,
+    };
+    // a question that differs may be a replacement or a second question: each side can also go as a new one
+    if (!field.same)
+      field.asNew = {
+        send: { ...field, key: `question:${row.local}:-`, label: `Question ${number}, as a new question` },
+        pull: { ...field, key: `question:-:${row.canvas}`, label: `Canvas question ${row.canvas + 1}, as a new question` },
+      };
     return {
-      field: {
-        ...base,
-        label,
-        local: wholeQuestion(aspects, "local"),
-        canvas: wholeQuestion(aspects, "canvas"),
-        same: different.length === 0,
-        message:
-          different.length === 0
-            ? ""
-            : `question ${number} ${different.map((a) => a.name).join(", ")} different`,
-      },
+      field,
       sameIgnoringPosition: different.every((a) => a.name === "position"),
     };
   }
@@ -641,6 +631,15 @@ export function questionRow(field: SyncField): { local?: number; canvas?: number
   if (!match) return undefined;
   const index = (s: string) => (s === "-" ? undefined : Number(s));
   return { ...(index(match[1]) !== undefined && { local: index(match[1]) }), ...(index(match[2]) !== undefined && { canvas: index(match[2]) }) };
+}
+
+/** What an arrow on a question row does, toward `to`: create an additional question, replace one's contents, or delete one. */
+export function questionMoveTitle({ local, canvas }: { local?: number; canvas?: number }, to: "canvas" | "file") {
+  const [there, here] = to === "canvas" ? [canvas, local] : [local, canvas];
+  const [thereName, hereName] = to === "canvas" ? ["Canvas", "file"] : ["file", "Canvas"];
+  if (there === undefined) return `Create an additional question in ${to === "canvas" ? "Canvas" : "the file"} from ${hereName} question ${here! + 1}`;
+  if (here === undefined) return `Delete ${thereName} question ${there + 1}`;
+  return `Replace the contents of ${thereName} question ${there + 1} with ${hereName} question ${here + 1}`;
 }
 
 /** Whether a quiz's questions can be sent or pulled one at a time: not where either side has question groups, which only go whole. */
