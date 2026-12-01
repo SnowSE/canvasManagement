@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  questionMoveTitle,
   checkQuizQuestions,
   describeQuestionPlan,
   planQuestionUpdates,
@@ -332,7 +333,7 @@ describe("checkQuizQuestions - lining questions up", () => {
       settings,
     );
     expect(fields.map((f) => f.same)).toEqual([true, true, false, true, true]);
-    expect(fields[2].label).toBe("Canvas question 3");
+    expect(fields[2].label).toBe("Canvas question 3 · essay");
     expect(fields[2].message).toBe("canvas question 3 is not in the file");
     expect(fields[2].canvas).toContain("geolocation");
     expect(fields[3].label).toBe("Question 3 · essay");
@@ -637,7 +638,7 @@ describe("one question at a time, either way (Compare with Canvas)", () => {
     texts.map((t, i) => canvasQuestion({ id: 101 + i, question_type: "essay_question", question_text: themed(`<p>${t}</p>`) }));
   const differing = (file: LocalQuizQuestion[], canvas: CanvasQuizQuestion[]) => checkQuizQuestions(file, canvas, settings).filter((f) => !f.same);
   const pullOne = (file: LocalQuizQuestion[], canvas: CanvasQuizQuestion[], which: number) =>
-    pullQuestions(file, canvas, [questionRow(differing(file, canvas)[which])!]);
+    pullQuestions(file, canvas, [questionRow(differing(file, canvas)[which])!], checkQuizQuestions(file, canvas, settings).map((f) => questionRow(f)!));
 
   // the file has an edited 2nd question, lacks Canvas's 3rd, and adds a 5th of its own
   const file = fileOf([essays[0], `${essays[1]} Give an example.`, essays[3], "What does idempotency buy a retrying client? Explain."]);
@@ -658,7 +659,7 @@ describe("one question at a time, either way (Compare with Canvas)", () => {
       expect(pullOne(file, canvas, 2)).toEqual(file.slice(0, 3));
     });
     it("a multiple choice question comes back with its answers, its right answer and its comment", () => {
-      const [pulled] = pullQuestions(questionsOf(multipleChoice.replace("Bound", "Limit")), [canvasMultipleChoice], [{ local: 0, canvas: 0 }]);
+      const [pulled] = pullQuestions(questionsOf(multipleChoice.replace("Bound", "Limit")), [canvasMultipleChoice], [{ local: 0, canvas: 0 }], [{ local: 0, canvas: 0 }]);
       expect(checkQuizQuestions([pulled], [canvasMultipleChoice], settings)[0].same).toBe(true);
     });
   });
@@ -721,7 +722,105 @@ b) object`;
     expect(checkQuizQuestions(questionsOf(codeQuestion.replace("pass", "x = 1")), [plainInCanvas], settings)[0].same).toBe(false);
   });
   it("is in sync once pulled from Canvas", () => {
-    const pulled = pullQuestions(questionsOf(codeQuestion.replace("pass", "x = 1")), [plainInCanvas], [{ local: 0, canvas: 0 }]);
+    const pulled = pullQuestions(questionsOf(codeQuestion.replace("pass", "x = 1")), [plainInCanvas], [{ local: 0, canvas: 0 }], [{ local: 0, canvas: 0 }]);
     expect(checkQuizQuestions(pulled, [plainInCanvas], settings)[0].same).toBe(true);
+  });
+});
+
+describe("adding and deleting questions never replaces another question (one question at a time)", () => {
+  // multiple choice questions that look alike, as a quiz's often do
+  const mc = (stem: string, right: string, wrong: string) => `Points: 1\n${stem}\n*a) ${right}\nb) ${wrong}`;
+  const fileOf = (qs: string[]) => questionsOf(qs.join("\n\n---\n\n"));
+  const canvasOf = (qs: string[]) =>
+    fileOf(qs).map((q, i) =>
+      canvasQuestion({
+        id: 201 + i,
+        question_text: `<p>${q.text}</p>`,
+        answers: q.answers.map((a, j) => ({ id: 300 + 10 * i + j, text: a.text, html: "", weight: a.correct ? 100 : 0 })),
+      }),
+    );
+  const sum = mc("What is 2 + 4?", "6", "8");
+  const product = mc("What is 2 * 4?", "8", "6");
+  const difference = mc("What is 4 - 2?", "2", "6");
+  const inserted = mc("What is 2 + 5?", "7", "8");
+  const rows = (file: string[], canvas: string[]) => planQuestionUpdates(fileOf(file), canvasOf(canvas), settings).map((r) => [r.local, r.canvas, r.same]);
+
+  it("a question inserted between look-alikes is a new question; its neighbours keep their Canvas questions", () => {
+    expect(rows([sum, inserted, product, difference], [sum, product, difference])).toEqual([
+      [0, 0, true],
+      [1, undefined, false],
+      [2, 1, true],
+      [3, 2, true],
+    ]);
+  });
+  it("a question deleted between look-alikes is a Canvas question to delete; the others stay paired", () => {
+    expect(rows([sum, difference], [sum, product, difference])).toEqual([
+      [0, 0, true],
+      [undefined, 1, false],
+      [1, 2, true],
+    ]);
+  });
+  it("sending the new question adds it, and pulling the deleted one back adds it to the file, each leaving the rest alone", () => {
+    const file = [sum, inserted, product];
+    const canvas = [sum, product, difference];
+    const plan = planQuestionUpdates(fileOf(file), canvasOf(canvas), settings);
+    expect(sendingOneQuestion(plan, { local: 1 })).toEqual({ add: 1, order: [0, "new", 1, 2] });
+    const pulled = pullQuestions(fileOf(file), canvasOf(canvas), [{ canvas: 2 }], plan);
+    expect(pulled.map((q) => q.text)).toEqual(["What is 2 + 4?", "What is 2 + 5?", "What is 2 * 4?", "What is 4 - 2?"]);
+  });
+  describe("a question that differs, edited or put where another was: each side moves either way, replacing or as a new question", () => {
+    const replaced = mc("Which planet is closest to the sun?", "Mercury", "Venus");
+    const file = [sum, replaced, difference];
+    const canvas = [sum, product, difference];
+    const fields = () => checkQuizQuestions(fileOf(file), canvasOf(canvas), settings);
+    const plan = () => planQuestionUpdates(fileOf(file), canvasOf(canvas), settings);
+
+    it("is one row, with the file's question to send as new and Canvas's to pull as new", () => {
+      const row = fields()[1];
+      expect(row.key).toBe("question:1:1");
+      expect(row.asNew?.send.key).toBe("question:1:-");
+      expect(row.asNew?.pull.key).toBe("question:-:1");
+    });
+    it("sending it as new adds it to Canvas, keeping Canvas's question", () => {
+      expect(sendingOneQuestion(plan(), questionRow(fields()[1].asNew!.send)!)).toEqual({ add: 1, order: [0, "new", 1, 2] });
+    });
+    it("pulling Canvas's as new adds it to the file, keeping the file's question", () => {
+      const pulled = pullQuestions(fileOf(file), canvasOf(canvas), [questionRow(fields()[1].asNew!.pull)!], plan());
+      // (Canvas's question comes back as markdown, its * escaped)
+      expect(pulled.map((q) => q.text)).toEqual(["What is 2 + 4?", "What is 2 \\* 4?", "Which planet is closest to the sun?", "What is 4 - 2?"]);
+    });
+    it("an edited question has the same choice; a question in sync has none (a new one would only duplicate it)", () => {
+      const edited = checkQuizQuestions(fileOf([sum, mc("What is 2 * 4 exactly?", "8", "6"), difference]), canvasOf(canvas), settings);
+      expect(edited[1].asNew?.send.key).toBe("question:1:-");
+      expect(edited[0].asNew).toBeUndefined();
+    });
+  });
+  it("each arrow on a question says what it does: create an additional question, replace one's contents, or delete one", () => {
+    expect(questionMoveTitle({ local: 1 }, "canvas")).toBe("Create an additional question in Canvas from file question 2");
+    expect(questionMoveTitle({ canvas: 1 }, "file")).toBe("Create an additional question in the file from Canvas question 2");
+    expect(questionMoveTitle({ local: 1, canvas: 2 }, "canvas")).toBe("Replace the contents of Canvas question 3 with file question 2");
+    expect(questionMoveTitle({ local: 1, canvas: 2 }, "file")).toBe("Replace the contents of file question 2 with Canvas question 3");
+    expect(questionMoveTitle({ canvas: 1 }, "canvas")).toBe("Delete Canvas question 2");
+    expect(questionMoveTitle({ local: 1 }, "file")).toBe("Delete file question 2");
+  });
+  it("a question on one side only shows in full there, answers included, as a question on both sides does", () => {
+    const [, added] = checkQuizQuestions(fileOf([sum, inserted]), canvasOf([sum]), settings);
+    expect(added.local).toBe(checkQuizQuestions(fileOf([inserted]), canvasOf([inserted]), settings)[0].local);
+    const [, deleted] = checkQuizQuestions(fileOf([sum]), canvasOf([sum, product]), settings);
+    expect(deleted.canvas).toBe(checkQuizQuestions(fileOf([product]), canvasOf([product]), settings)[0].canvas);
+  });
+  it("Canvas's question pulled in as new beside the file's edit pairs with it exactly; the edit is then a question to add", () => {
+    const file = fileOf([sum, mc("What is 2 * 4 exactly?", "8", "6"), difference]);
+    const canvas = canvasOf([sum, product, difference]);
+    const pulled = pullQuestions(file, canvas, [{ canvas: 1 }], planQuestionUpdates(file, canvas, settings));
+    expect(planQuestionUpdates(pulled, canvas, settings).map((r) => [r.local, r.canvas, r.same])).toEqual([[0, 0, true], [1, 1, true], [2, undefined, false], [3, 2, true]]);
+  });
+  it("a question only in the file is labelled with its type, as every other question is", () => {
+    expect(checkQuizQuestions(fileOf([sum, inserted]), canvasOf([sum]), settings)[1].label).toBe("Question 2 · multiple choice");
+  });
+  it("of two questions that read alike, the one with Canvas's points too is Canvas's question; the other (points changed) is one to add", () => {
+    const file = fileOf([product, product.replace("Points: 1", "Points: 5")]);
+    expect(planQuestionUpdates(file, canvasOf([product]), settings).map((r) => [r.local, r.canvas, r.same])).toEqual([[0, 0, true], [1, undefined, false]]);
+    expect(planQuestionUpdates(fileOf([product.replace("Points: 1", "Points: 5"), product]), canvasOf([product]), settings).map((r) => [r.local, r.canvas, r.same])).toEqual([[0, undefined, false], [1, 0, true]]);
   });
 });
