@@ -25,7 +25,7 @@ export function FollowNavigation() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
   const popOut = usePopOutPane();
-  const { narrow, panes, jumpTo, setCollapsed, show, setRow } = usePanes();
+  const { narrow, panes, jumpTo, setCollapsed, show, setRow, flash } = usePanes();
   const onItem = !!currentItemFromPath(pathname);
   // a layout in the address (?panes=…, see paneLink) is this window's row from then on. The
   // address then drops it: a reload keeps what the row has become since, and the address
@@ -77,8 +77,9 @@ export function FollowNavigation() {
   }, [popOut, pathname, router]);
   const showItem = () => {
     const shows = itemPanes(panes);
-    if (shows && "expand" in shows) setCollapsed(shows.expand, false);
-    else if (shows) show(...shows.show);
+    if (shows.expand) setCollapsed(shows.expand, false);
+    if (shows.show) show(...shows.show);
+    flash(...shows.flash);
   };
   // a click on a link to the item already showing goes nowhere, so the click shows it
   useEffect(() => {
