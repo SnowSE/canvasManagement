@@ -554,6 +554,33 @@ describe("canvasQuizService", () => {
       { canvas: 2, same: false, moved: false },
     ];
 
+    // Canvas recomputes an unpublished quiz's points and question count only when the quiz is saved (Quiz#set_defaults)
+    const lastRequest = async () => {
+      const { axiosClient } = await import("@/services/axiosUtils");
+      const web = await import("./canvasWebRequestUtils");
+      const calls = [
+        ...[axiosClient.get, axiosClient.post, axiosClient.put, axiosClient.delete, web.rateLimitAwarePost, web.rateLimitAwareDelete].flatMap((m) =>
+          vi.mocked(m).mock.invocationCallOrder.map((order, i) => ({ order, method: m === axiosClient.put ? "put" : "other", url: vi.mocked(m).mock.calls[i][0] })),
+        ),
+      ];
+      return calls.sort((a, b) => b.order - a.order)[0];
+    };
+    it("saves the quiz again once its questions changed, so Canvas recounts its points and questions", async () => {
+      await updateWithCanvasPublished(false, oneOfEach);
+      expect(await lastRequest()).toMatchObject({ method: "put", url });
+    });
+    it("leaves the quiz alone when no question changed (no request spent)", async () => {
+      const { axiosClient } = await updateWithCanvasPublished(false, allSame);
+      expect(vi.mocked(axiosClient.put)).toHaveBeenCalledTimes(1);
+    });
+    it("one question sent alone: the quiz saved again after it, so Canvas recounts", async () => {
+      const { rateLimitAwarePost } = await import("./canvasWebRequestUtils");
+      vi.mocked(rateLimitAwarePost).mockResolvedValue({ data: { id: 9 } } as never);
+      vi.mocked(axiosClient.put).mockResolvedValue({ data: {} });
+      await canvasQuizService.sendQuestion(42, 7, quiz, {} as never, { add: 1, order: [0, "new"] }, [{ id: 101 }] as CanvasQuizQuestion[]);
+      expect(await lastRequest()).toMatchObject({ method: "put", url });
+    });
+
     it("without a plan, replaces the Canvas questions with the file's questions", async () => {
       const { rateLimitAwarePost, rateLimitAwareDelete } =
         await updateWithCanvasPublished(false);
@@ -573,8 +600,8 @@ describe("canvasQuizService", () => {
       const { axiosClient, rateLimitAwarePost, rateLimitAwareDelete, summary } =
         await updateWithCanvasPublished(false, oneOfEach);
 
-      // only the quiz's settings; a changed question is replaced, not edited
-      expect(vi.mocked(axiosClient.put).mock.calls.map(([url]) => url)).toEqual([url]);
+      // the quiz's settings, then the quiz saved again to recount; a changed question is replaced, not edited
+      expect(vi.mocked(axiosClient.put).mock.calls.map(([url]) => url)).toEqual([url, url]);
       expect(vi.mocked(rateLimitAwareDelete).mock.calls.map(([url]) => url)).toEqual([
         `${url}/questions/101`,
         `${url}/questions/102`,

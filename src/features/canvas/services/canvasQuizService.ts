@@ -166,6 +166,13 @@ const createQuestionOnly = async (
   return { question: newQuestion, position };
 };
 
+/**
+ * Saves the quiz as it is, which is when Canvas recounts an unpublished
+ * quiz's points and questions (Quiz#set_defaults in canvas-lms): adding or
+ * removing a question doesn't. A published quiz recounts on Save it now.
+ */
+const recount = (url: string) => axiosClient.put(url, { quiz: { notify_of_update: false } });
+
 const hackFixQuestionOrdering = async (
   canvasCourseId: number,
   canvasQuizId: number,
@@ -661,6 +668,8 @@ export const canvasQuizService = {
         canvasQuizId,
         inFileOrder.map((question, position) => ({ question, position }))
       );
+      // a question moved changes no total
+      if (plan.some((r) => !r.same)) await recount(url);
     }
 
     return { plan, needsSaveInCanvas: canvasQuiz.published === true, quiz: asListed(canvasQuiz) };
@@ -681,13 +690,14 @@ export const canvasQuizService = {
   ) {
     const url = `${canvasApi}/courses/${canvasCourseId}/quizzes/${canvasQuizId}`;
     if (remove !== undefined) await rateLimitAwareDelete(`${url}/questions/${canvasQuestions[remove].id}`);
-    if (add === undefined) return;
+    if (add === undefined) return recount(url);
     const { question } = await createQuestionOnly(canvasCourseId, canvasQuizId, localQuiz.questions[add], add, settings);
     await hackFixQuestionOrdering(
       canvasCourseId,
       canvasQuizId,
       order.map((i, position) => ({ question: i === "new" ? question : canvasQuestions[i], position })),
     );
+    await recount(url);
   },
   /** Attempts students have started or finished (Canvas also lists "settings_only" rows for students with extra time). */
   async listAttempts(canvasCourseId: number, canvasQuizId: number) {
