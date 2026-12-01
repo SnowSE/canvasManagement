@@ -56,9 +56,9 @@ type Strip = {
   setPreviewing: (p: { collapsed: string[]; hidden: string[] } | null) => void;
   /** The views' order and which are kept below the menus' divider (see paneActions.setViews). */
   views: NonNullable<PaneDoc["views"]>;
-  /** The pane briefly outlined, to show where it is (see usePanes().flash). */
-  flashing?: string;
-  flash: (id: string) => void;
+  /** The panes briefly outlined, to show where they are (see usePanes().flash). */
+  flashing: string[];
+  flash: (...ids: string[]) => void;
   pins: Record<string, boolean>;
   register: (spec: PaneSpec) => () => void;
   updateSpec: (spec: PaneSpec) => void;
@@ -78,6 +78,7 @@ const StripContext = createContext<Strip>({
   setPreviewing: () => {},
   views: {},
   narrow: false,
+  flashing: [],
   flash: () => {},
   pins: {},
   register: () => () => {},
@@ -130,13 +131,13 @@ export function PaneStrip({
   const narrow = useSyncExternalStore(subscribeToWidth, () => window.matchMedia(narrowQuery).matches, () => false);
   const panes = viewPanes(specs, parseDoc(json), hydrated);
   const lead = parseDoc(json).lead ?? 0;
-  const [flashing, setFlashing] = useState<string>();
+  const [flashing, setFlashing] = useState<string[]>([]);
   const [previewing, setPreviewing] = useState<{ collapsed: string[]; hidden: string[] } | null>(null);
-  const flash = useCallback((id: string) => setFlashing(id), []);
+  const flash = useCallback((...ids: string[]) => setFlashing(ids), []);
   // timed from when the outline is on screen: a pane's first render can take a while
   useEffect(() => {
-    if (!flashing) return;
-    const timer = setTimeout(() => setFlashing(undefined), 3000);
+    if (!flashing.length) return;
+    const timer = setTimeout(() => setFlashing([]), 3000);
     return () => clearTimeout(timer);
   }, [flashing]);
   const update = useCallback(
@@ -161,6 +162,8 @@ export function PaneStrip({
         return update((d) => (doc.panes?.[view]?.hidden ? paneActions.add(d, ids, view) : paneActions.show(d, view)));
       }
       const pane = panes.find((p) => viewOf(p.id) === view && !p.hidden) ?? (fills ? panes.find((p) => viewOf(p.id) === view) : undefined);
+      // the pane the link opens is outlined for a moment, so you see where
+      flash(pane?.id ?? freeId(panes.map((p) => p.id), view));
       if (!pane) return update((d) => paneActions.add(d, panes.map((p) => p.id), view));
       if (fills) {
         const l = measureLayout(panes, lead);

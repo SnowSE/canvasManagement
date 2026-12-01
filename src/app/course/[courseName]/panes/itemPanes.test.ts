@@ -4,15 +4,15 @@ import { itemPanes, revisitsItem } from "./itemPanes";
 const pane = (id: string, state: "open" | "collapsed" | "hidden") => ({ id, collapsed: state === "collapsed", hidden: state === "hidden" });
 
 describe("the panes going to an item shows", () => {
-  it("an Editor or Preview already open is enough", () => {
-    expect(itemPanes([pane("editor", "collapsed"), pane("preview", "open")])).toBeUndefined();
+  it("an Editor or Preview already open is enough; each that shows the item is outlined, so you see where", () => {
+    expect(itemPanes([pane("editor", "collapsed"), pane("preview", "open")])).toEqual({ flash: ["preview"] });
   });
   it("one of them alone on the page, collapsed, is expanded", () => {
-    expect(itemPanes([pane("editor", "collapsed"), pane("preview", "hidden")])).toEqual({ expand: "editor" });
+    expect(itemPanes([pane("editor", "collapsed"), pane("preview", "hidden")])).toEqual({ expand: "editor", flash: ["editor"] });
   });
   it("both collapsed, or neither on the page: both are shown", () => {
-    expect(itemPanes([pane("editor", "collapsed"), pane("preview", "collapsed")])).toEqual({ show: ["editor", "preview"] });
-    expect(itemPanes([pane("modules", "open"), pane("editor", "hidden"), pane("preview", "hidden")])).toEqual({ show: ["editor", "preview"] });
+    expect(itemPanes([pane("editor", "collapsed"), pane("preview", "collapsed")])).toEqual({ show: ["editor", "preview"], flash: ["editor", "preview"] });
+    expect(itemPanes([pane("modules", "open"), pane("editor", "hidden"), pane("preview", "hidden")])).toEqual({ show: ["editor", "preview"], flash: ["editor", "preview"] });
   });
 });
 

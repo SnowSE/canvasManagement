@@ -189,7 +189,7 @@ export function Pane({
         (selected ? "" : "max-md:invisible ") +
         (collapsed ? "md:flex-none! md:min-w-0! md:max-w-none! " : "") +
         // outlined for a moment: an edge bar's icon pointing at it (see usePanes().showView)
-        (flashing === id ? "rounded ring-2 ring-blue-400 animate-pulse" : "")
+        (flashing.includes(id) ? "rounded ring-2 ring-blue-400 animate-pulse" : "")
       }
       data-pane={id}
     >
