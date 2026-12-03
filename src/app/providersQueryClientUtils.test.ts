@@ -28,3 +28,9 @@ describe("how long Canvas data stays fresh", () => {
     expect(staleTime(["errorLog", "list"])).toBeUndefined();
   });
 });
+
+describe("how long a course's data is kept after leaving it", () => {
+  it("an hour, so going back to a course shows it at once instead of reading it all again", () => {
+    expect(getQueryClient().getDefaultOptions().queries?.gcTime).toBe(hour);
+  });
+});

@@ -65,6 +65,10 @@ function makeQueryClient() {
     defaultOptions: {
       queries: {
         staleTime: 60 * 1000,
+        // in the browser, what a course shows is kept an hour after leaving
+        // it (not React Query's 5 minutes): going back to it shows it at
+        // once. The server's client lives for one request and keeps nothing.
+        ...(isServer ? {} : { gcTime: 60 * 60 * 1000 }),
       },
       mutations: {
         onError: (error) => {

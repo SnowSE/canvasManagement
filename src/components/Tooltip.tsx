@@ -17,8 +17,11 @@ export const Tooltip: React.FC<{
   const [position, setPosition] = useState({ top: 0, left: 0 });
 
   useLayoutEffect(() => {
+    // a hidden tooltip measures nothing: a course page has hundreds, and
+    // measuring forces a layout each (~0.5 s on opening a course)
+    if (!tooltipRef.current) return;
     const rect = targetRef.current?.getBoundingClientRect();
-    if (!tooltipRef.current || !rect) return;
+    if (!rect) return;
     const width = tooltipRef.current.offsetWidth;
     const center = rect.left + rect.width / 2;
     const left = center - width / 2;

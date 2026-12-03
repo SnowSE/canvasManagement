@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
@@ -32,8 +31,8 @@ export const useCanvasFilesQuery = () => {
 export const useSettingsWithCanvasFiles = () => {
   const { data: settings } = useLocalCourseSettingsQuery();
   const { data: canvasFiles } = useCanvasFilesQuery();
-  // the same object while neither changes: comparisons are remembered by what they were made from
-  return useMemo(() => withCanvasFiles(settings, canvasFiles), [settings, canvasFiles]);
+  // the same object while neither changes, in every component: comparisons are remembered by what they were made from
+  return withCanvasFiles(settings, canvasFiles);
 };
 
 /** After the app changed one of the course's files in Canvas: reads them again. */
