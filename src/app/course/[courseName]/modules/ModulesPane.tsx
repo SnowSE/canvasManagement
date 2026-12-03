@@ -12,7 +12,8 @@ export function ModulesContent() {
   // after the remembered modules have re-expanded (and their open animation)
   const scrollRef = usePersistedScroll(`moduleListScroll-${courseName}`, 500);
   return (
-    <ModuleSelectionProvider>
+    // a course of its own: another course starts with no filters, searches or checked items
+    <ModuleSelectionProvider key={courseName}>
       <div ref={scrollRef} className="h-full overflow-y-auto text-sm leading-relaxed pe-2 pb-6">
         <ModulesHeader />
         <ModuleList />
@@ -22,12 +23,11 @@ export function ModulesContent() {
 }
 
 function ModulesHeader() {
-  const { setAllOpen, search, setSearch } = useModuleSelection();
+  const { setAllOpen } = useModuleSelection();
   return (
     <PaneHeader
       pin={{ key: "modules-header", label: "the module search and filters" }}
       setAllOpen={setAllOpen}
-      search={{ label: "Search modules", value: search, onChange: setSearch }}
     >
       <BulkBar />
     </PaneHeader>

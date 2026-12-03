@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useDeferredValue, useEffect, useMemo } from "react";
 import { ItemKind, kindOf } from "@/features/local/course/courseItemTypes";
 import { IModuleItem } from "@/features/local/modules/IModuleItem";
 import {
@@ -32,7 +32,7 @@ import { ItemInDay } from "../calendar/day/itemInDay/ItemInDay";
 import { useItemSyncStatus } from "../calendar/day/useItemSyncStatus";
 import { arrangeItems } from "../itemKindRules";
 import { useModuleSelection } from "./bulk/moduleSelection";
-import { kindsOf, shown, showsErrors } from "./bulk/rules";
+import { kindsOf, matches, noFilter, passesContents, searchContents } from "./bulk/rules";
 
 type ModuleItem = { type: ItemKind; item: IModuleItem };
 
@@ -46,7 +46,7 @@ export default function ExpandableModule({
   const modal = useModal();
   const reorderMutation = useReorderCanvasModuleItemsMutation();
   const { data: canvasModules } = useCanvasModulesQuery();
-  const { data: canvasModulesWithItems } = useCanvasModulesWithItemsQuery();
+  const { data: canvasModulesWithItems, isFetching: canvasModulesRefetching } = useCanvasModulesWithItemsQuery();
   const { data: invalidItems } = useInvalidItemsQuery(moduleName);
   const { statusOf, ready } = useItemSyncStatus();
   const selection = useModuleSelection();
@@ -73,15 +73,30 @@ export default function ExpandableModule({
     "expandable module week grouping",
   );
 
-  // the pane's search: a module whose name has it shows everything, another
-  // only the items whose name has it; one with nothing to show is hidden
-  const query = selection.search.trim().toLowerCase();
-  const has = (name: string) => name.toLowerCase().includes(query);
-  const searched = !query || has(moduleName) ? everyItem : everyItem.filter((i) => has(i.item.name));
-  // what the bar's filters let through (everything with none on); a module
+  // the pane's searches: by name (a module whose name has it shows
+  // everything, another only the items whose name has it) and by contents;
+  // a module with nothing to show is hidden
+  // behind the typing: the box shows each key at once, and the list follows when it can (a redraw of
+  // every module is dropped for the next key rather than holding it up)
+  const search = useDeferredValue(selection.search);
+  const nameQuery = search.name.trim().toLowerCase();
+  const contentsQuery = search.contents.trim().toLowerCase();
+  const has = (name: string) => name.toLowerCase().includes(nameQuery);
+  const matchesName = (name: string) => !nameQuery || has(moduleName) || has(name);
+  // what the contents search found when it was last asked (typed in, turned on or off, or
+  // refreshed): editing an item doesn't search again, so typing in an editor never waits for it
+  const contentsOn = selection.filter.contents;
+  const contentsHits = useMemo(
+    () => (contentsQuery ? searchContents(everyItem, contentsQuery) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on purpose not the items: see above
+    [contentsQuery, contentsOn, selection.contentsAsked],
+  );
+  const matchesContents = ({ type, item }: ModuleItem) => passesContents(contentsHits, type, item.name);
+  const searchOf = (i: ModuleItem) => ({ matchesName: matchesName(i.item.name), matchesContents: matchesContents(i) });
+  // what the bar's rows of filters let through (see matchedRows); a module
   // with nothing to show is hidden
   const kinds = ({ type, item }: ModuleItem) => kindsOf(statusOf(type, item, moduleName));
-  const shownItems = searched.filter((i) => shown(kinds(i), selection.filters));
+  const shownItems = everyItem.filter((i) => matches(selection.filter, { type: i.type, kinds: kinds(i), ...searchOf(i) }));
   const shownRefs = shownItems.map(({ type, item }) => ({ type, item, moduleName }));
   // nothing is counted until Canvas has answered, so no count changes later
   const statusKinds = ready
@@ -95,14 +110,21 @@ export default function ExpandableModule({
     ? (invalidItems?.length ?? 0) +
       everyItem.filter(({ type, item }) => statusOf(type, item, moduleName).problem).length
     : 0;
-  const { report } = selection;
-  const reported = shownRefs.map((r) => r.type + r.item.name).join("\n") + statusKinds.join(",");
+  const { report, forget } = selection;
+  // deleted or renamed, the module's part of the list goes, and its counts with it
+  useEffect(() => () => forget(moduleName), [forget, moduleName]);
+  const reported = shownRefs.map((r) => r.type + r.item.name).join("\n") + statusKinds.join(",") + everyItem.map((i) => i.type).join(",") + nameQuery + "\n" + contentsQuery + selection.contentsAsked;
   useEffect(() => {
-    if (!ready) return;
-    report(moduleName, shownRefs, statusKinds);
+    // while Canvas's modules are re-read an item's module isn't compared (see useMarkdownItemStatusOf):
+    // the statuses then are a guess, and reporting them would uncheck what a status filter hides for a moment
+    if (!ready || canvasModulesRefetching) return;
+    report(moduleName, shownRefs, statusKinds, everyItem.map((i) => i.type), {
+      name: everyItem.filter((i) => matchesName(i.item.name)).length,
+      contents: everyItem.filter(matchesContents).length,
+    });
     // the refs change whenever reported does
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report, moduleName, reported, ready]);
+  }, [report, moduleName, reported, ready, canvasModulesRefetching]);
 
   const shownArranged = arrangeItems(shownItems, itemKinds);
   const groupedItems = shownArranged.dated.reduce(
@@ -141,10 +163,8 @@ export default function ExpandableModule({
     [],
   );
 
-  const shownInvalid = (showsErrors(selection.filters) ? (invalidItems ?? []) : []).filter(
-    (i) => !query || has(moduleName) || has(i.name),
-  );
-  if ((selection.filters.length > 0 || query) && shownItems.length === 0 && shownInvalid.length === 0)
+  const shownInvalid = (invalidItems ?? []).filter((i) => matches(selection.filter, { kinds: ["withErrors"], matchesName: matchesName(i.name), matchesContents: !contentsQuery }));
+  if (shownItems.length === 0 && shownInvalid.length === 0 && (nameQuery || contentsQuery || JSON.stringify(selection.filter) !== JSON.stringify(noFilter)))
     return null;
 
   // an item's row: its checkbox, and the item as the calendar shows it
@@ -193,7 +213,7 @@ export default function ExpandableModule({
           <Expandable
             storageKey={`moduleExpanded-${courseName}-${moduleName}`}
             request={selection.request}
-            forceOpen={!!query}
+            forceOpen={!!(nameQuery || contentsQuery)}
             ExpandableElement={({ setIsExpanded, isExpanded }) => (
               <SectionTitle
                 title={moduleName}

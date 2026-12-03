@@ -1,16 +1,14 @@
+import { ItemKind } from "@/features/local/course/courseItemTypes";
 // The module list's bulk rules: which items its filters show, toggling a
 // whole set of checkboxes, and running an action on each item in turn.
 
 export type Kind = "notInCanvas" | "needsSync" | "unpublished" | "withErrors";
-/**
- * The module list's filters, in the order the bar shows them, and what the
- * bar says instead when the course has nothing for one.
- */
-export const kinds: { kind: Kind; label: string; none: string }[] = [
-  { kind: "notInCanvas", label: "Not In Canvas", none: "All In Canvas" },
-  { kind: "needsSync", label: "Needs Sync", none: "All Synced" },
-  { kind: "unpublished", label: "Unpublished", none: "All Published" },
-  { kind: "withErrors", label: "With Errors", none: "No Errors" },
+/** The module list's status filters, in the order the list shows them. */
+export const kinds: { kind: Kind; label: string }[] = [
+  { kind: "notInCanvas", label: "not in Canvas" },
+  { kind: "needsSync", label: "need sync" },
+  { kind: "unpublished", label: "unpublished" },
+  { kind: "withErrors", label: "with errors" },
 ];
 
 /** The filters an item matches, from how it stands against Canvas. */
@@ -26,9 +24,48 @@ export const kindsOf = (s: {
   ...(s.problem ? ["withErrors" as const] : []),
 ];
 
-/** With no filter on everything shows; otherwise what matches any that's on. */
-export const shown = (itemKinds: Kind[], filters: Kind[]) =>
-  filters.length === 0 || itemKinds.some((k) => filters.includes(k));
+/** The types the bar filters by, in its order. */
+export const types: { type: ItemKind; label: string }[] = [
+  { type: "assignment", label: "assignments" },
+  { type: "quiz", label: "quizzes" },
+  { type: "page", label: "pages" },
+  { type: "file", label: "files" },
+];
+
+/** What the list shows: any of the types on, any of the statuses on, and what each search (names, contents) matches when it's on. None on in a group: that group lets everything through. */
+export type Filter = { types: ItemKind[]; kinds: Kind[]; name: boolean; contents: boolean };
+export const noFilter: Filter = { types: [], kinds: [], name: true, contents: true };
+
+/** Whether an item shows. A file that can't be read has no type and counts as with errors. */
+export const matches = (f: Filter, item: { type?: ItemKind; kinds: Kind[]; matchesName: boolean; matchesContents: boolean }) =>
+  (f.types.length === 0 || (item.type !== undefined && f.types.includes(item.type))) &&
+  (f.kinds.length === 0 || item.kinds.some((k) => f.kinds.includes(k))) &&
+  (!f.name || item.matchesName) &&
+  (!f.contents || item.matchesContents);
+
+/** An item's text for the contents search, lowercased: every string in it, however deep, but its name and dates. */
+export const contentsOf = (item: object): string => {
+  const texts = (value: unknown, key = ""): string[] =>
+    typeof value === "string"
+      ? key === "name" || /^date|Date$|At$/.test(key) ? [] : [value]
+      : value && typeof value === "object"
+        ? Object.entries(value).flatMap(([k, v]) => texts(v, Array.isArray(value) ? key : k))
+        : [];
+  return texts(item).join("\n").toLowerCase();
+};
+
+/** What the contents search found when it last ran: every item it looked at, and those that have the words (by type and name). */
+export type ContentsSearch = { searched: Set<string>; found: Set<string> };
+
+/** Runs the contents search over `items` (see contentsOf). */
+export const searchContents = (items: { type: string; item: { name: string } }[], query: string): ContentsSearch => {
+  const keyOf = (i: { type: string; item: { name: string } }) => i.type + "/" + i.item.name;
+  return { searched: new Set(items.map(keyOf)), found: new Set(items.filter((i) => contentsOf(i.item).includes(query)).map(keyOf)) };
+};
+
+/** Whether an item passes: no search; or one it hasn't looked at yet (created or renamed since), until it runs again; or one it found. */
+export const passesContents = (search: ContentsSearch | undefined, type: string, name: string) =>
+  !search || !search.searched.has(type + "/" + name) || search.found.has(type + "/" + name);
 
 /**
  * The bar shows its filters and counts once they can't change: Canvas has
@@ -38,8 +75,11 @@ export const shown = (itemKinds: Kind[], filters: Kind[]) =>
 export const settled = (ready: boolean, moduleNames: string[], reportedModules: string[]) =>
   ready && moduleNames.every((m) => reportedModules.includes(m));
 
-/** Files that can't be read show with no filter on, or With Errors on. */
-export const showsErrors = (filters: Kind[]) => shown(["withErrors"], filters);
+/** The checked items still shown (`shown`: their keys): what a filter or the search hides is unchecked. Unchanged, the same object. */
+export function onlyShown<T>(selected: Record<string, T>, shown: string[]) {
+  const keep = Object.keys(selected).filter((k) => shown.includes(k));
+  return keep.length === Object.keys(selected).length ? selected : Object.fromEntries(keep.map((k) => [k, selected[k]]));
+}
 
 /**
  * "Select all …": checks the rest of `these`, or, when all of them are

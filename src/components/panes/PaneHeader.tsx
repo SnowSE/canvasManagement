@@ -4,21 +4,19 @@ import { usePinned } from "./PaneStrip";
 import { PinButton } from "./PinnedBars";
 
 /**
- * The top of a pane whose content is sections: open/close all, a search box
- * across the pane's width, and whatever filters the pane has under them.
+ * The top of a pane whose content is sections: open/close all, and the
+ * pane's filters under them (see FilterList).
  * Pinned (the default) it stays at the top while the content scrolls; its
  * pin lets it scroll away. The pane's name is on its bar.
  */
 export function PaneHeader({
   pin,
   setAllOpen,
-  search,
   children,
 }: {
   /** Remembered under this key, with what the pin's tooltip calls the header. */
   pin: { key: string; label: string };
   setAllOpen: (open: boolean) => void;
-  search?: { label: string; value: string; onChange: (value: string) => void };
   children?: ReactNode;
 }) {
   const [pinned] = usePinned(pin.key);
@@ -40,20 +38,6 @@ export function PaneHeader({
           <PinButton pin={pin.key} label={pin.label} />
         </span>
       </div>
-      {search && (
-        <label className="flex flex-col gap-0.5">
-          <span className="text-xs text-slate-500">{search.label}</span>
-          <input
-            type="search"
-            value={search.value}
-            onChange={(e) => search.onChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") search.onChange("");
-            }}
-            className="w-full rounded border border-slate-700 bg-gray-950 px-2 py-1 text-sm text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-          />
-        </label>
-      )}
       {children}
     </div>
   );
