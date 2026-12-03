@@ -58,6 +58,12 @@ describe("an item's links to the course's files, when it is sent to Canvas", () 
     ]);
     expect(withCanvasFiles(settings, undefined)).toBe(settings);
   });
+  it("gives every caller the same object for the same settings and files, so what is remembered by it is found again", () => {
+    const settings = { canvasId: 42, assets: [] };
+    const files = [inCanvas];
+    expect(withCanvasFiles(settings, files)).toBe(withCanvasFiles(settings, files));
+    expect(withCanvasFiles(settings, [inCanvas])).not.toBe(withCanvasFiles(settings, files));
+  });
 });
 
 describe("what sending a file to Canvas replaces there", () => {

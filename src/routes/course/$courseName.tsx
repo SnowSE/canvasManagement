@@ -1,11 +1,14 @@
 import { createFileRoute, Outlet, retainSearchParams } from "@tanstack/react-router";
 import CourseContextProvider from "@/app/course/[courseName]/context/CourseContextProvider";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
+import { ErrorBoundary } from "react-error-boundary";
+import { warmEditor } from "@/components/editor/MonacoEditor";
 import DraggingContextProvider from "@/app/course/[courseName]/context/drag/DraggingContextProvider";
 import { DragStyleContextProvider } from "@/app/course/[courseName]/context/drag/dragStyleContext";
 import CalendarItemsContextProvider from "@/app/course/[courseName]/context/CalendarItemsContextProvider";
 import { SyncStatusProvider } from "@/app/course/[courseName]/calendar/day/useItemSyncStatus";
 import CalendarQuizQuestionsProvider from "@/app/course/[courseName]/context/CalendarQuizQuestionsProvider";
+import { useAllModulesFiles } from "@/features/local/files/fileHooks";
 import { CourseFrameWithPanes as CourseFrame } from "@/app/course/[courseName]/panes/CourseFrame";
 
 export const Route = createFileRoute("/course/$courseName")({
@@ -36,6 +39,12 @@ function CourseLayout() {
             <CalendarItemsContextProvider>
               <CalendarQuizQuestionsProvider>
                 <SyncStatusProvider>
+                  {/* its own boundary: the fetch starts with the page without holding it */}
+                  <ErrorBoundary fallback={null}>
+                    <Suspense>
+                      <WarmUp />
+                    </Suspense>
+                  </ErrorBoundary>
                   <CourseFrame>
                     <Outlet />
                   </CourseFrame>
@@ -48,3 +57,14 @@ function CourseLayout() {
     </Suspense>
   );
 }
+
+/** Starts what the next clicks will need, without holding the page: every module's files, then the editor. */
+const WarmUp = () => {
+  useAllModulesFiles();
+  // once the page has drawn and the browser is idle, the editor loads, ready for the first click
+  useEffect(() => {
+    const id = (window.requestIdleCallback ?? setTimeout)(warmEditor);
+    return () => (window.cancelIdleCallback ?? clearTimeout)(id);
+  }, []);
+  return null;
+};

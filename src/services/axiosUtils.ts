@@ -23,6 +23,13 @@ if (!isServer) {
     }
     return config;
   });
+  // the browser's Canvas calls, a few at a time as the server sends them on
+  // (see below): the browser opens only six connections to the app, and
+  // Canvas calls holding them all made the course's own files wait. No
+  // retries here: the server already retries.
+  const canvasQueue = createCanvasRequestQueue({ maxConcurrent: 3, maxRetries: 0 });
+  const send = axios.getAdapter(axios.defaults.adapter);
+  axiosClient.defaults.adapter = (config) => (config.url?.startsWith("/api/canvas") ? canvasQueue.run(config, send) : send(config));
 } else {
   // The browser's Canvas calls come through the /api/canvas proxy, so queueing
   // here covers every Canvas request the app makes.

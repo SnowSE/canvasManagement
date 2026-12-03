@@ -1,7 +1,17 @@
 import { lazy, Suspense } from "react";
 import "./MonacoEditor.css";
 
-const InnerMonacoEditor = lazy(() => import("./InnerMonacoEditorOther"));
+const loadEditor = () => import("./InnerMonacoEditorOther");
+const InnerMonacoEditor = lazy(loadEditor);
+
+/**
+ * Loads the editor before anything needs it (its code and Monaco itself,
+ * about 2 s the first time), so the first item clicked opens sooner.
+ */
+export const warmEditor = () => {
+  void loadEditor();
+  void import("@monaco-editor/react").then(({ loader }) => loader.init());
+};
 
 export const MonacoEditor: React.FC<{
   value: string;

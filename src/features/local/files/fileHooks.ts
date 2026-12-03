@@ -1,12 +1,26 @@
 "use client";
 import { useCourseContext } from "@/app/course/[courseName]/context/courseContext";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
+import { useModuleNamesQuery } from "@/features/local/modules/localCourseModuleHooks";
 
 /** A module's files (see LocalCourseFileListed), without their text. */
 export const useFilesQueries = (moduleName: string) => {
   const { courseName } = useCourseContext();
   return useSuspenseQuery(useTRPC().file.getAll.queryOptions({ courseName, moduleName }));
+};
+
+/**
+ * Every module's files at once, as the course opens: in one request, not
+ * each module's in turn as it draws (a full page load has them from the
+ * server already; opening a course from inside the app didn't).
+ */
+export const useAllModulesFiles = () => {
+  const { courseName } = useCourseContext();
+  const { data: moduleNames } = useModuleNamesQuery();
+  const trpc = useTRPC();
+  // started, not waited for: nothing here holds the page up
+  useSuspenseQueries({ queries: moduleNames.map((moduleName: string) => trpc.file.getAll.queryOptions({ courseName, moduleName })) });
 };
 
 export const useFileQuery = (moduleName: string, name: string) => {

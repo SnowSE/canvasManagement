@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { httpBatchLink } from "@trpc/client";
+import { httpBatchStreamLink } from "@trpc/client";
 import { trpc, TRPCProvider } from "./trpcClient";
 import { getQueryClient } from "@/app/providersQueryClientUtils";
 import { isServer } from "@tanstack/react-query";
@@ -16,7 +16,9 @@ export default function TrpcProvider({
   const [trpcClient] = useState(() =>
     trpc.createClient({
       links: [
-        httpBatchLink({
+        // each answer comes back as soon as it is ready, not when the
+        // batch's slowest is (a course's files no longer wait for Canvas)
+        httpBatchStreamLink({
           url,
           maxURLLength: 10_000, // limit number of batched requests
         }),

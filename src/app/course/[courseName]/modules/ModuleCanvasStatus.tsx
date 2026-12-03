@@ -10,7 +10,9 @@ export function ModuleCanvasStatus({ moduleName }: { moduleName: string }) {
   const { data: canvasModules } = useCanvasModulesQuery();
   const addToCanvas = useAddCanvasModuleMutation();
 
-  const canvasModule = canvasModules?.find((c) => c.name === moduleName);
+  // until Canvas has answered nothing is said: "Not in Canvas" and its Add would be a guess, and Add would make a second module
+  if (!canvasModules) return null;
+  const canvasModule = canvasModules.find((c) => c.name === moduleName);
 
   return (
     <div className="text-slate-400 text-xs font-normal flex items-center gap-2">

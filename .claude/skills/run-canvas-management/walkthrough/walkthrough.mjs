@@ -28,6 +28,8 @@ const canvasRequests = async () => {
 const menuItems = (page) => page.evaluate(() => [...document.querySelectorAll("div.fixed.inset-0 button, div.fixed.inset-0 a")].map((b) => b.innerText.trim()));
 // the module list with every module open, once the items show
 const expandModules = async (page) => {
+  // the server's page shows the module list before it answers clicks: wait until it has started up
+  await page.waitForFunction(() => document.documentElement.dataset.panesReady === "true", null, { timeout: 30000 }).catch(() => {});
   await waitFor(page, async () => (await page.getByText("Expand all").count()) > 0);
   await page.getByText("Expand all").first().click().catch(() => {});
   await waitFor(page, async () => (await page.locator(".draggingModule a[role='button']").count()) >= 4);
@@ -277,6 +279,23 @@ time("quiz questions one at a time");
   await waitFor(page, async () => (await openPanes()) >= 3, 8000);
   const open = await page.evaluate(() => [...new Set([...document.querySelectorAll("[aria-label^='Collapse ']")].map((b) => b.getAttribute("aria-label").replace("Collapse ", "")))]);
   check("an 800 px window fits Modules, Editor and Preview", ["Modules", "Editor", "Preview"].every((p) => open.includes(p)), open.join(", "));
+  await ctx.close();
+}
+
+{
+  // the server's page draws no slab for a pane that is off (Editor, Settings...), and an old address still opens its pane
+  const noJs = await browser.newContext({ viewport: { width: 1500, height: 1000 }, javaScriptEnabled: false });
+  const server = await noJs.newPage();
+  await server.goto(`${base}/course/Walkthrough`, { waitUntil: "load" });
+  const offShown = await server.evaluate(() => ["Editor", "Preview", "Settings", "Compare", "Import", "Errors"].filter((l) => [...document.querySelectorAll("span,div")].some((e) => e.childElementCount === 0 && e.textContent.trim() === l)));
+  check("the server's page shows no pane that is off", offShown.length === 0, offShown.join(", "));
+  await noJs.close();
+  const { ctx, page } = await newPage();
+  await page.goto(`${base}/course/Walkthrough/modules/${M}/page/Day%202?panes=e`, { waitUntil: "load" });
+  await page.locator(".view-lines").first().waitFor({ timeout: 30000 }).catch(() => {});
+  await page.goto(`${base}/course/Walkthrough/settings`, { waitUntil: "load" });
+  const settingsShown = await waitFor(page, async () => (await page.getByText("Default Assignment Due Time").count()) > 0);
+  check("…/settings, from a row with only the editor, opens Settings", settingsShown !== undefined);
   await ctx.close();
 }
 

@@ -11,6 +11,7 @@ import StartAndEndDate from "./StartAndEndDate";
 import SubmissionDefaults from "./SubmissionDefaults";
 import StudentsSettings from "./StudentsSettings";
 import GroupsSettings from "./GroupsSettings";
+import NavigationKeysSetting from "./NavigationKeysSetting";
 
 export default function AllSettings() {
   return (
@@ -26,6 +27,7 @@ export default function AllSettings() {
       <GroupsSettings />
       <HolidayConfig />
       <CanvasNavigationManagement />
+      <NavigationKeysSetting />
       <div className="p-16"></div>
       <div className="p-16"></div>
       <div className="p-16"></div>

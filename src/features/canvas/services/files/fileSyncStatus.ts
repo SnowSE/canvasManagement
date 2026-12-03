@@ -23,9 +23,16 @@ export const withCanvasFiles = <T extends { canvasId: number; assets: { sourceUr
   canvasFiles: CanvasFile[] | undefined,
 ): T => {
   if (!canvasFiles) return settings;
+  // the same object for the same two, whoever asks: item statuses and
+  // rendered markdown are remembered by it
+  const last = lastWithFiles.get(settings);
+  if (last?.canvasFiles === canvasFiles) return last.result as T;
   const addresses = canvasFiles.map((f) => ({ sourceUrl: f.path, canvasUrl: canvasFileUrl(settings.canvasId, f.id) }));
-  return { ...settings, assets: [...settings.assets, ...addresses] };
+  const result = { ...settings, assets: [...settings.assets, ...addresses] };
+  lastWithFiles.set(settings, { canvasFiles, result });
+  return result;
 };
+const lastWithFiles = new WeakMap<object, { canvasFiles: CanvasFile[]; result: object }>();
 
 /**
  * What sending the file at `path` to Canvas replaces there (see
