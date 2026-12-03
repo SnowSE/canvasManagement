@@ -130,7 +130,8 @@ export function Pane({
   // the widths are applied imperatively: React keeps server-rendered
   // attributes during hydration, so a style from the document wouldn't reach the DOM
   const width = previewWidths?.get(id) ?? view?.width ?? defaultWidth;
-  const stored = view?.hidden ?? false;
+  // before the pane has registered (as the server draws the page), a pane off by default isn't drawn: no slab for it
+  const stored = view?.hidden ?? hiddenByDefault;
   // off the page; one a drag shows leaving stays on it, out of sight (its bar may be the one held)
   const hidden = stored && (!previewing || previewing.hidden.includes(id));
   const leaving = !stored && !!previewing?.hidden.includes(id);
