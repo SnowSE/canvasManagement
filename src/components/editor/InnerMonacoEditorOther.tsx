@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { editor } from "monaco-editor";
 import type * as MonacoNs from "monaco-editor";
 import Editor from "@monaco-editor/react";
+import { homeRowKeys } from "./homeRowKeys";
+import { useGlobalSettingsQuery } from "@/features/local/globalSettings/globalSettingsHooks";
 import ClientOnly from "../ClientOnly";
 import { useEditorAssistData } from "./assist/useEditorAssistData";
 import { assistDataRef } from "./assist/editorAssistData";
@@ -90,6 +92,10 @@ export default function InnerMonacoEditorOther({
   const monacoRef = useRef<Monaco | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const assist = useEditorAssistData();
+  // the opt-in navigation keys (see homeRowKeys), switched as the setting changes
+  const navigationKeys = useGlobalSettingsQuery().data.editor?.navigationKeys ?? "off";
+  const setHomeRowKeys = useRef<(on: boolean) => void>(undefined);
+  useEffect(() => setHomeRowKeys.current?.(navigationKeys === "on"), [navigationKeys]);
   const [picker, setPicker] = useState<PickerState | null>(null);
   // Escape hides the picker for the line the cursor is on until it moves away
   const dismissedLineRef = useRef<number | null>(null);
@@ -168,6 +174,7 @@ export default function InnerMonacoEditorOther({
     editorRef.current = ed;
     monacoRef.current = monaco;
     followPreviewClicks(ed);
+    setHomeRowKeys.current = homeRowKeys(ed, monaco, navigationKeys === "on");
 
     if (!completionProviderRegistered) {
       completionProviderRegistered = true;

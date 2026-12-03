@@ -19,6 +19,14 @@ export const zodGlobalSettings = z.object({
         .describe("Commit a course's changes after publishing an item to Canvas"),
     })
     .optional(),
+  editor: z
+    .object({
+      navigationKeys: z
+        .enum(["off", "on"])
+        .optional()
+        .describe("Ctrl+H/J/K/L move the cursor left, down, up and right (on); off by default"),
+    })
+    .optional(),
 });
 
 export type GlobalSettings = z.infer<typeof zodGlobalSettings>;
