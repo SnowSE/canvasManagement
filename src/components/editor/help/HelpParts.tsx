@@ -1,16 +1,18 @@
 "use client";
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { FC, ReactNode, useEffect, useRef, useState } from "react";
 import { copyTextToClipboard } from "@/components/CopyableCommand";
 import { PaneHeader, SectionTitle } from "@/components/panes/PaneHeader";
+import { FilterList } from "@/components/panes/FilterList";
+import { AssignmentIcon, PageIcon, QuizIcon } from "@/app/course/[courseName]/itemIcons";
+import { FileIcon } from "@/app/course/[courseName]/modules/[moduleName]/file/fileKind";
 
 /** The kinds of item a help topic is about; a topic with none is about all of them. */
 export type HelpType = "assignment" | "quiz" | "page" | "file";
-const helpTypes: { value: HelpType | "all"; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "assignment", label: "Assignments" },
-  { value: "quiz", label: "Quizzes" },
-  { value: "page", label: "Pages" },
-  { value: "file", label: "Files" },
+const helpTypes: { value: HelpType; label: string; Icon: FC }[] = [
+  { value: "assignment", label: "assignments", Icon: AssignmentIcon },
+  { value: "quiz", label: "quizzes", Icon: QuizIcon },
+  { value: "page", label: "pages", Icon: PageIcon },
+  { value: "file", label: "files", Icon: FileIcon },
 ];
 
 // The app's --font-mono is DM Sans, which is proportional. Examples need real
@@ -71,8 +73,15 @@ function highlightTerms(sections: HTMLDetailsElement[], terms: string[]) {
 export function HelpPanel({ defaultType = "all", children }: { defaultType?: HelpType | "all"; children: ReactNode }) {
   const sectionsRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
-  const [type, setType] = useState<HelpType | "all">(defaultType);
+  // the types on (none: every type), and whether the search narrows
+  const typesOf = (t: HelpType | "all") => (t === "all" ? [] : [t]);
+  const [types, setTypes] = useState<HelpType[]>(typesOf(defaultType));
+  const [searchOn, setSearchOn] = useState(true);
   const [noMatches, setNoMatches] = useState(false);
+  const [searchCount, setSearchCount] = useState<number>();
+  const [shownCount, setShownCount] = useState(0);
+  // how many topics are about each type
+  const [typeCounts, setTypeCounts] = useState<Partial<Record<HelpType, number>>>({});
 
   const sections = () => [
     ...(sectionsRef.current?.querySelectorAll<HTMLDetailsElement>(
@@ -80,15 +89,18 @@ export function HelpPanel({ defaultType = "all", children }: { defaultType?: Hel
     ) ?? []),
   ];
 
-  const apply = (value: string, kind: HelpType | "all") => {
-    const terms = value.toLowerCase().split(/\s+/).filter(Boolean);
+  const apply = (value: string, onTypes: HelpType[], narrow = searchOn) => {
+    const terms = (narrow ? value : "").toLowerCase().split(/\s+/).filter(Boolean);
+    const allTerms = value.toLowerCase().split(/\s+/).filter(Boolean);
+    let searched = 0;
     const matching = sections().filter((section) => {
       const tags = section.dataset.helpTags?.split(" ").filter(Boolean) ?? [];
-      const ofType = kind === "all" || tags.length === 0 || tags.includes(kind);
+      const ofType = onTypes.length === 0 || tags.length === 0 || tags.some((t) => onTypes.includes(t as HelpType));
       const text = searchableTextNodes(section)
         .map((n) => n.textContent)
         .join(" ")
         .toLowerCase();
+      if (allTerms.every((term) => text.includes(term))) searched++;
       const isMatch = ofType && terms.every((term) => text.includes(term));
       section.hidden = !isMatch;
       // a search opens what it found; clearing it goes back to all collapsed
@@ -96,25 +108,28 @@ export function HelpPanel({ defaultType = "all", children }: { defaultType?: Hel
       return isMatch;
     });
     setNoMatches(matching.length === 0);
+    setSearchCount(searched);
+    setShownCount(matching.length);
+    setTypeCounts(Object.fromEntries(helpTypes.map((t) => [t.value, sections().filter((x) => x.dataset.helpTags?.split(" ").includes(t.value)).length])));
     highlightTerms(matching, terms);
   };
   const filter = (value: string) => {
     setQuery(value);
-    apply(value, type);
+    apply(value, types);
   };
   // a new item (a new default) picks its type; the sections are plain DOM,
   // so the filter runs once the type has rendered
   const [lastDefault, setLastDefault] = useState(defaultType);
   if (defaultType !== lastDefault) {
     setLastDefault(defaultType);
-    setType(defaultType);
+    setTypes(typesOf(defaultType));
   }
   useEffect(() => {
-    const frame = requestAnimationFrame(() => apply(query, type));
+    const frame = requestAnimationFrame(() => apply(query, types));
     return () => cancelAnimationFrame(frame);
     // query is read, not followed: typing applies the filter itself
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [type]);
+  }, [types, searchOn]);
 
   const setAllOpen = (open: boolean) =>
     sections()
@@ -131,20 +146,21 @@ export function HelpPanel({ defaultType = "all", children }: { defaultType?: Hel
       <PaneHeader
         pin={{ key: "help-header", label: "the help search and filters" }}
         setAllOpen={setAllOpen}
-        search={{ label: "Search help", value: query, onChange: filter }}
       >
-        <div className="flex flex-wrap gap-1 pt-1">
-          {helpTypes.map((t) => (
-            <button
-              key={t.value}
-              className={"btn-thin text-xs " + (type === t.value ? "btn" : "unstyled btn-outline")}
-              aria-pressed={type === t.value}
-              onClick={() => setType(t.value)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <FilterList
+          groups={[
+            helpTypes.map((t) => ({
+              key: t.value,
+              label: t.label,
+              Icon: t.Icon,
+              count: typeCounts[t.value],
+              on: types.includes(t.value),
+              toggle: () => setTypes((on) => (on.includes(t.value) ? on.filter((x) => x !== t.value) : [...on, t.value])),
+            })),
+          ]}
+          total={{ count: shownCount }}
+          searches={[{ label: "matching", of: "help", value: query, onChange: filter, count: searchCount, on: searchOn, toggle: () => setSearchOn((on) => !on) }]}
+        />
       </PaneHeader>
       <div ref={sectionsRef}>{children}</div>
       {noMatches && (

@@ -1,8 +1,8 @@
 "use client";
-import { createContext, ReactNode, useCallback, useContext, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { IModuleItem } from "@/features/local/modules/IModuleItem";
 import { ItemType } from "../../calendar/day/useItemSyncStatus";
-import { Kind, toggleAll } from "./rules";
+import { Filter, Kind, noFilter, onlyShown, toggleAll } from "./rules";
 
 export interface ModuleItemRef {
   type: ItemType;
@@ -18,14 +18,25 @@ export const keyOf = ({ type, item, moduleName }: ModuleItemRef) =>
 // right-clicking a checked item opens the menu for all checked items.
 function useSelectionState() {
   const [selected, setSelected] = useState<Record<string, ModuleItemRef>>({});
-  const [filters, setFilters] = useState<Kind[]>([]);
-  // the pane's search: modules and items whose name has it
-  const [search, setSearch] = useState("");
+  // what the list shows (see matches)
+  const [filter, setFilter] = useState<Filter>(noFilter);
+  const change = (next: (f: Filter) => Filter) => {
+    expandAll();
+    setFilter(next);
+  };
+  const flip = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
+  // the pane's searches: items whose name (or module's name) has it, items whose contents have it
+  const [search, setSearch] = useState({ name: "", contents: "" });
+  // bumped by the contents search's refresh button: it searches the items as they are now
+  const [contentsAsked, setContentsAsked] = useState(0);
   const [visibleBy, setVisibleBy] = useState<Record<string, ModuleItemRef[]>>({});
   // every kind each module's items match: a filter with nothing to show is
   // replaced by "All Synced" and the like, and counts as off if it was on
   const [kindsBy, setKindsBy] = useState<Record<string, Kind[]>>({});
   const present = Object.values(kindsBy).flat();
+  // every item's type, for the type filters' counts
+  const [typesBy, setTypesBy] = useState<Record<string, ItemType[]>>({});
+  const [searchBy, setSearchBy] = useState<Record<string, Searched>>({});
   // "expand all" and "collapse all"; using a filter or "select all shown"
   // opens every module too, to show them
   const [request, setRequest] = useState({ open: true, count: 0 });
@@ -33,6 +44,11 @@ function useSelectionState() {
   const expandAll = () => setAllOpen(true);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number }>();
   const visible = Object.values(visibleBy).flat();
+  // nothing stays checked while hidden: a filter or the search that hides a checked item unchecks it
+  const shownKeys = visible.map(keyOf).join("\n");
+  useEffect(() => {
+    setSelected((s) => onlyShown(s, shownKeys.split("\n")));
+  }, [shownKeys]);
   const isSelected = (ref: ModuleItemRef) => keyOf(ref) in selected;
   return {
     selected: Object.values(selected),
@@ -43,16 +59,28 @@ function useSelectionState() {
       ),
     set: (refs: ModuleItemRef[]) =>
       setSelected(Object.fromEntries(refs.map((r) => [keyOf(r), r]))),
-    filters: filters.filter((k) => present.includes(k)),
+    filter,
+    toggleType: (type: ItemType) => change((f) => ({ ...f, types: flip(f.types, type) })),
+    toggleKind: (kind: Kind) => change((f) => ({ ...f, kinds: flip(f.kinds, kind) })),
+    toggleSearch: (which: keyof Searched) => change((f) => ({ ...f, [which]: !f[which] })),
+    /** How many items a search box matches, whatever else is on. */
+    searchCount: (which: keyof Searched) => Object.values(searchBy).reduce((n, s) => n + s[which], 0),
     present,
     reportedModules: Object.keys(kindsBy),
-    toggleFilter: (kind: Kind) => {
-      expandAll();
-      setFilters((f) => (f.includes(kind) ? f.filter((k) => k !== kind) : [...f, kind]));
-    },
-    report: useCallback((moduleName: string, refs: ModuleItemRef[], itemKinds: Kind[]) => {
+    typeCount: (type: ItemType) => Object.values(typesBy).flat().filter((t) => t === type).length,
+    report: useCallback((moduleName: string, refs: ModuleItemRef[], itemKinds: Kind[], itemTypes: ItemType[], searched: Searched) => {
+      setSearchBy((n) => ({ ...n, [moduleName]: searched }));
       setVisibleBy((v) => ({ ...v, [moduleName]: refs }));
       setKindsBy((k) => ({ ...k, [moduleName]: itemKinds }));
+      setTypesBy((t) => ({ ...t, [moduleName]: itemTypes }));
+    }, []),
+    /** A module gone from the list (deleted or renamed): its items leave the counts and what Select all selects. */
+    forget: useCallback((moduleName: string) => {
+      const drop = <T,>({ [moduleName]: _gone, ...rest }: Record<string, T>) => rest;
+      setSearchBy(drop);
+      setVisibleBy(drop);
+      setKindsBy(drop);
+      setTypesBy(drop);
     }, []),
     visible,
     toggleVisible: () => {
@@ -62,12 +90,17 @@ function useSelectionState() {
     request,
     setAllOpen,
     search,
-    setSearch,
+    setSearch: (which: keyof Searched, value: string) => setSearch((s) => ({ ...s, [which]: value })),
+    contentsAsked,
+    refreshContents: () => setContentsAsked((n) => n + 1),
     menuAt,
     openMenu: setMenuAt,
     closeMenu: () => setMenuAt(undefined),
   };
 }
+
+/** How many of a module's items each search matches. */
+export type Searched = { name: number; contents: number };
 
 const ModuleSelectionContext = createContext<ReturnType<typeof useSelectionState> | undefined>(
   undefined,

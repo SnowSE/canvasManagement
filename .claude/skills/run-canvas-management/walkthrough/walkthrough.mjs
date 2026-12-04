@@ -209,8 +209,14 @@ time("make a page for it");
   await page.goto(`${base}/course/Walkthrough?panes=m`, { waitUntil: "load" });
   await expandModules(page);
   await canvasRequests();
-  const bar = (await page.locator("body").innerText()).match(/\d+ (Not In Canvas|Needs Sync|Unpublished)/g) ?? [];
-  check("the module list then shows nothing needing sync or publishing for them", !bar.some((b) => /Needs Sync|Unpublished/.test(b)), bar.join(", "));
+  // the filter lines above the module list: "+ 2 [icon] need sync", "0 unpublished"
+  await page.getByRole("button", { name: /need sync/ }).waitFor();
+  const bar = [];
+  for (const name of ["need sync", "unpublished"]) {
+    const line = (await page.getByRole("button", { name: new RegExp(name) }).innerText()).replace(/\s+/g, " ").trim();
+    if (Number(line.match(/\d+/)?.[0] ?? 0) > 0) bar.push(line);
+  }
+  check("the module list then shows nothing needing sync or publishing for them", bar.length === 0, bar.join(", "));
   const unknownCalls = await canvas("__unknown");
   check("the app asked Canvas only for what the fake Canvas knows", unknownCalls.length === 0, [...new Set(unknownCalls)].slice(0, 6).join("; "));
   await ctx.close();
@@ -296,6 +302,103 @@ time("quiz questions one at a time");
   await page.goto(`${base}/course/Walkthrough/settings`, { waitUntil: "load" });
   const settingsShown = await waitFor(page, async () => (await page.getByText("Default Assignment Due Time").count()) > 0);
   check("…/settings, from a row with only the editor, opens Settings", settingsShown !== undefined);
+  await ctx.close();
+}
+
+{
+  // the contents search runs when asked (typed in, toggled, ↻), not on every edit: an item edited out of matching stays until ↻
+  const day2 = `${course}/02 - Basics/pages/Day 2.md`;
+  const original = await fs.readFile(day2, "utf-8");
+  await fs.writeFile(day2, original + "\nzebrafish\n");
+  const { ctx, page } = await newPage();
+  await page.goto(`${base}/course/Walkthrough?panes=m`, { waitUntil: "load" });
+  await expandModules(page);
+  const shown = async () => Number((await page.locator("body").innerText()).match(/(\d+)\s*shown/)?.[1]);
+  await page.getByRole("searchbox", { name: "Search content" }).fill("zebrafish");
+  const found = await waitFor(page, async () => (await shown()) === 1);
+  check("the contents search finds a word in a page's text", found !== undefined, String(await shown()));
+  // turned off, everything shows and the line still counts its one match; on again, back to it
+  const toggle = page.getByRole("button", { name: /content$/ });
+  const total = await page.evaluate(() => document.querySelectorAll(".draggingModule a[role='button']").length);
+  await toggle.click();
+  const lineCount = async () => Number((await toggle.innerText()).match(/\d+/)?.[0]);
+  const allBack = await waitFor(page, async () => (await shown()) > 1);
+  check("the contents line is named with its count, for screen readers", (await page.getByRole("button", { name: "1 content" }).count()) === 1);
+  check("…turned off, more show and its line still counts 1", allBack !== undefined && (await lineCount()) === 1, `${await shown()} shown of ${total}, line ${await lineCount()}`);
+  await toggle.click();
+  await waitFor(page, async () => (await shown()) === 1);
+  await fs.writeFile(day2, original);
+  await page.waitForTimeout(2500);
+  check("…an edit doesn't search again: the page stays in the results", (await shown()) === 1, String(await shown()));
+  await page.getByRole("button", { name: "Search content again" }).click();
+  const gone = await waitFor(page, async () => (await shown()) === 0);
+  check("…and ↻ searches again: it's gone", gone !== undefined, String(await shown()));
+  await ctx.close();
+}
+
+{
+  // a module read again (a file changed) keeps the filters on and what is checked
+  const lab = `${course}/02 - Basics/assignments/Lab 1.md`;
+  const original = await fs.readFile(lab, "utf-8");
+  const { ctx, page } = await newPage();
+  await page.goto(`${base}/course/Walkthrough?panes=m`, { waitUntil: "load" });
+  await expandModules(page);
+  const assignments = page.getByRole("button", { name: /assignments$/ }).first();
+  await assignments.click();
+  const box = page.getByRole("checkbox", { name: "Select Lab 1" });
+  await box.check();
+  let reread = 0;
+  page.on("request", (r) => { if (r.url().includes("getAllAssignments")) reread++; });
+  const lab2 = `${course}/02 - Basics/assignments/Lab 2.md`;
+  await fs.writeFile(lab, original + "\nChanged while checked.\n");
+  await fs.writeFile(lab2, original);
+  await waitFor(page, async () => reread > 0);
+  const shownNow = async () => Number((await page.locator("body").innerText()).match(/(\d+)\s*shown/)?.[1]);
+  await waitFor(page, async () => (await shownNow()) === 2);
+  const kept = reread > 0 && (await shownNow()) === 2 && (await assignments.getAttribute("aria-pressed")) === "true" && (await box.isChecked());
+  const others = await shownNow();
+  check("a module read again keeps its filter on, shows the new assignment too, and keeps Lab 1 checked", kept, `assignments on: ${await assignments.getAttribute("aria-pressed")}, checked: ${await box.isChecked().catch(() => "gone")}, items shown: ${others}, module read again: ${reread}`);
+  await fs.writeFile(lab, original);
+  await fs.rm(lab2);
+  await ctx.close();
+}
+
+{
+  // Canvas read again (Reload Canvas Data) keeps a status filter's items: Day 2, moved to the other module, needs sync (its module
+  // differs from Canvas's) and stays checked while Canvas's modules are re-read, when that difference isn't compared
+  const from = `${course}/02 - Basics/pages/Day 2.md`, to = `${course}/01 - Intro/pages/Day 2.md`;
+  await fs.mkdir(`${course}/01 - Intro/pages`, { recursive: true });
+  await fs.rename(from, to);
+  const { ctx, page } = await newPage();
+  await page.goto(`${base}/course/Walkthrough?panes=m`, { waitUntil: "load" });
+  await expandModules(page);
+  const needSync = page.getByRole("button", { name: /need sync$/ }).first();
+  await waitFor(page, async () => Number((await needSync.innerText()).match(/\d+/)?.[0]) > 0);
+  await needSync.click();
+  const box = page.getByRole("checkbox", { name: "Select Day 2" });
+  const listed = await waitFor(page, async () => (await box.count()) > 0);
+  if (listed !== undefined) await box.check();
+  await page.getByRole("button", { name: "Reload Canvas Data" }).click();
+  await page.waitForTimeout(6000);
+  check("Reload Canvas Data keeps a need-sync item checked", listed !== undefined && (await box.isChecked().catch(() => false)), listed === undefined ? "Day 2 never listed as needing sync" : `checked: ${await box.isChecked().catch(() => "gone")}`);
+  await ctx.close();
+  await fs.rename(to, from);
+}
+
+{
+  // last, as it changes the course: a module renamed or deleted leaves the counts with its part of the list
+  const { ctx, page } = await newPage();
+  await page.goto(`${base}/course/Walkthrough?panes=m`, { waitUntil: "load" });
+  await expandModules(page);
+  const shown = async () => Number((await page.locator("body").innerText()).match(/(\d+)\s*shown/)?.[1]);
+  const before = await shown();
+  await fs.rename(`${course}/01 - Intro`, `${course}/01 - Intro renamed`);
+  await waitFor(page, async () => (await page.getByText("01 - Intro renamed").count()) > 0);
+  await page.waitForTimeout(1000);
+  check("a renamed module is counted once", (await shown()) === before, `${await shown()} shown, was ${before}`);
+  await fs.rm(`${course}/01 - Intro renamed`, { recursive: true });
+  const dropped = await waitFor(page, async () => (await shown()) < before);
+  check("…and a deleted one leaves the counts", dropped !== undefined, `${await shown()} shown, was ${before}`);
   await ctx.close();
 }
 

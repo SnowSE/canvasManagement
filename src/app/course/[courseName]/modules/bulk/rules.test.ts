@@ -1,5 +1,7 @@
+import type { ItemKind } from "@/features/local/course/courseItemTypes";
+import type { Kind } from "./rules";
 import { describe, it, expect, vi } from "vitest";
-import { kindsOf, sendEach, settled, shown, showsErrors, toggleAll, updateEach } from "./rules";
+import { contentsOf, matches, passesContents, searchContents, onlyShown, kindsOf, sendEach, settled, toggleAll, updateEach } from "./rules";
 
 const status = (s: {
   status?: "localOnly" | "incomplete" | "published";
@@ -31,22 +33,50 @@ describe("settled", () => {
   });
 });
 
-describe("showsErrors", () => {
-  it("shows unreadable files with no filter on, or With Errors on, not with others only", () => {
-    expect(showsErrors([])).toBe(true);
-    expect(showsErrors(["needsSync", "withErrors"])).toBe(true);
-    expect(showsErrors(["needsSync"])).toBe(false);
+describe("what the list shows: any type on, any status on, and each search when it's on", () => {
+  const filter = (types: ItemKind[] = [], kinds: Kind[] = [], name = true, contents = true) => ({ types, kinds, name, contents });
+  const file = { type: "file" as const, kinds: ["notInCanvas" as const], matchesName: false, matchesContents: true };
+  it("nothing on but the searches: what both boxes find (everything when they're empty)", () => {
+    expect(matches(filter(), { ...file, matchesName: true })).toBe(true);
+    expect(matches(filter(), file)).toBe(false);
+    expect(matches(filter(), { ...file, matchesName: true, matchesContents: false })).toBe(false);
+  });
+  it("a group's choices on are ORed, the groups ANDed", () => {
+    expect(matches(filter(["file", "page"], ["notInCanvas"], false), file)).toBe(true);
+    expect(matches(filter(["file"], ["needsSync"], false), file)).toBe(false);
+  });
+  it("a search off doesn't narrow", () => {
+    expect(matches(filter(["file"], [], false), file)).toBe(true);
+    expect(matches(filter([], [], false, false), { ...file, matchesContents: false })).toBe(true);
+  });
+  it("a file that can't be read shows with no status on or With errors on, not with a type on", () => {
+    const unreadable = { kinds: ["withErrors" as const], matchesName: true, matchesContents: true };
+    expect(matches(filter(), unreadable)).toBe(true);
+    expect(matches(filter([], ["needsSync", "withErrors"]), unreadable)).toBe(true);
+    expect(matches(filter([], ["needsSync"]), unreadable)).toBe(false);
+    expect(matches(filter(["file"]), unreadable)).toBe(false);
   });
 });
 
-describe("shown", () => {
-  it("shows everything with no filter on", () => {
-    expect(shown([], [])).toBe(true);
+describe("an item's contents, for the contents search", () => {
+  it("every text in it but its name and dates, however deep", () => {
+    const quiz = { name: "Quiz 3", dueAt: "01/02/2026 23:59:00", description: "Loops", questions: [{ text: "What is a FOR loop?", answers: [{ text: "Recursion" }] }], points: 4 };
+    const text = contentsOf(quiz);
+    expect(text).toContain("loops");
+    expect(text).toContain("what is a for loop?");
+    expect(text).toContain("recursion");
+    expect(text).not.toContain("quiz 3");
+    expect(text).not.toContain("2026");
   });
+});
 
-  it("shows an item that matches any filter that's on", () => {
-    expect(shown(["needsSync", "unpublished"], ["unpublished"])).toBe(true);
-    expect(shown([], ["notInCanvas"])).toBe(false);
+describe("nothing stays checked while it is hidden", () => {
+  it("a filter or search that hides a checked item unchecks it", () => {
+    expect(onlyShown({ a: 1, b: 2 }, ["b", "c"])).toEqual({ b: 2 });
+  });
+  it("is the same object when nothing checked is hidden (no re-render)", () => {
+    const checked = { b: 2 };
+    expect(onlyShown(checked, ["b"])).toBe(checked);
   });
 });
 
@@ -111,5 +141,23 @@ describe("a bulk add/update (teichert#26)", () => {
   });
   it("sends every item without one", async () => {
     expect(await send(["lab 1", "lab 2"])).toEqual({ sent: ["lab 1", "lab 2"], notSent: [] });
+  });
+});
+
+describe("the contents search, run when asked rather than on every edit", () => {
+  const items = [
+    { type: "page", item: { name: "Day 1", text: "loops and recursion" } },
+    { type: "assignment", item: { name: "Day 1", description: "arrays" } },
+  ];
+  const search = searchContents(items, "recursion");
+  it("passes what it found and not what it looked at without finding, by type and name", () => {
+    expect(passesContents(search, "page", "Day 1")).toBe(true);
+    expect(passesContents(search, "assignment", "Day 1")).toBe(false);
+  });
+  it("passes an item it hasn't looked at yet (created or renamed since), until it runs again", () => {
+    expect(passesContents(search, "page", "Day 2")).toBe(true);
+  });
+  it("passes everything when there is no search", () => {
+    expect(passesContents(undefined, "assignment", "Day 1")).toBe(true);
   });
 });
