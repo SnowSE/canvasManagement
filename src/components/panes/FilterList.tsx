@@ -47,7 +47,7 @@ export function FilterList({
       <div key={search.label} className="flex items-center gap-1.5">
         {/* the line but its box (and ↻) turns the search on and off, as every line does */}
         <button
-          className={"unstyled !p-0 !font-normal inline-flex items-center gap-1.5 hover:text-slate-50 " + (search.on ? "text-slate-50" : "")}
+          className={"unstyled !p-0 !font-normal inline-flex items-center gap-1.5 whitespace-nowrap hover:text-slate-50 " + (search.on ? "text-slate-50" : "")}
           aria-pressed={search.on}
           aria-label={`${search.count ?? ""} ${search.label}`.trim()}
           title={toggleTitle(search.on)}
@@ -56,22 +56,14 @@ export function FilterList({
           <OnMark on={search.on} />
           <span className={countColumn}>{search.count}</span>
           <span className="w-4 text-center">🔍</span>
+          <span>{search.label}</span>
         </button>
-        {/* ↻ beside the search icon, for a search that doesn't follow edits on its own */}
+        {/* ↻ for a search that doesn't follow edits on its own */}
         {search.refresh && (
           <button className="unstyled !p-0 w-4 flex-none text-base leading-none text-slate-300 hover:text-slate-50" title={`Search ${search.of} again, as the items are now (edits since aren't searched until then)`} aria-label={`Search ${search.of} again`} onClick={search.refresh}>
             ↻
           </button>
         )}
-        <button
-          tabIndex={-1}
-          aria-hidden
-          className={"unstyled !p-0 !font-normal whitespace-nowrap hover:text-slate-50 " + (search.on ? "text-slate-50" : "")}
-          title={toggleTitle(search.on)}
-          onClick={search.toggle}
-        >
-          {search.label}
-        </button>
         <input
           type="search"
           aria-label={`Search ${search.of}`}

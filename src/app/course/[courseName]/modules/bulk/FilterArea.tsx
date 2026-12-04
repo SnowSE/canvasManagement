@@ -36,8 +36,8 @@ export function FilterArea({ counted, action }: { counted: boolean; action?: Rea
         ]}
         total={{ count: counted ? selection.visible.length : undefined, action }}
         searches={(["name", "contents"] as const).map((which) => ({
-          label: which === "name" ? "names matching" : "contents matching",
-          of: which === "name" ? "names" : "contents",
+          label: which === "name" ? "filenames" : "content",
+          of: which === "name" ? "filenames" : "content",
           value: selection.search[which],
           onChange: (value: string) => selection.setSearch(which, value),
           count: counted ? selection.searchCount(which) : undefined,
