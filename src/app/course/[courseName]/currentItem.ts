@@ -1,7 +1,7 @@
 import { itemKinds } from "./itemKinds";
 import { useRouterState } from "@tanstack/react-router";
 import { ItemKind } from "@/features/local/course/courseItemTypes";
-import { getDayOfWeek, LocalCourseSettings } from "@/features/local/course/localCourseSettings";
+import { classDays, TermDays } from "@/features/local/course/classDays";
 import { getDateFromString, getDateOnlyMarkdownString } from "@/features/local/utils/timeUtils";
 
 export type CurrentItem =
@@ -30,23 +30,11 @@ export function currentItemFromPath(pathname: string): CurrentItem | undefined {
  * day; else the next class day's; else the term's last. None for a course
  * without class days.
  */
-export function defaultLectureDay(
-  settings: Pick<LocalCourseSettings, "startDate" | "endDate" | "daysOfWeek" | "holidays">,
-  today: Date,
-): string | undefined {
-  const start = getDateFromString(settings.startDate);
-  const end = getDateFromString(settings.endDate);
-  if (!start || !end) return undefined;
-  const holidays = new Set(settings.holidays.flatMap((h) => h.days));
+export function defaultLectureDay(settings: TermDays, today: Date): string | undefined {
+  const days = classDays(settings);
   const todayStart = new Date(today).setHours(0, 0, 0, 0);
-  let last: string | undefined;
-  for (const day = new Date(start); day <= end; day.setDate(day.getDate() + 1)) {
-    const name = getDateOnlyMarkdownString(day);
-    if (!settings.daysOfWeek.includes(getDayOfWeek(day)) || holidays.has(name)) continue;
-    if (new Date(day).setHours(0, 0, 0, 0) >= todayStart) return name;
-    last = name;
-  }
-  return last;
+  const next = days.find((day) => new Date(day).setHours(0, 0, 0, 0) >= todayStart) ?? days.at(-1);
+  return next && getDateOnlyMarkdownString(next);
 }
 
 export function useCurrentItem() {
