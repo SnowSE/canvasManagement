@@ -16,6 +16,7 @@ import {
   HistoryIcon,
   ImportIcon,
   ModulesIcon,
+  ParticipationIcon,
   PreviewIcon,
   SettingsIcon,
   WarningIcon,
@@ -29,6 +30,7 @@ import AllSettings from "../settings/AllSettings";
 import ImportFromCanvas from "../import/ImportFromCanvas";
 import ErrorLogPage from "@/app/errors/ErrorLogPage";
 import { ItemHistory } from "../modules/[moduleName]/history/ItemHistory";
+import Participation from "../participation/Participation";
 import { CourseHelp } from "@/components/editor/help/CourseHelp";
 
 /** What a pane's content can read: the course and the item open (the url's, or the course page's lecture of the day). */
@@ -151,6 +153,7 @@ export const paneLetters: Record<string, string> = {
   y: "history",
   i: "import",
   x: "errors",
+  p: "participation",
   s: "settings",
 };
 
@@ -303,6 +306,24 @@ export const coursePanes: CoursePane[] = [
         </SuspenseAndErrorHandling>
       );
     }),
+  },
+  {
+    id: "participation",
+    belowDivider: true,
+    offByDefault: true,
+    defaultWidth: 500,
+    label: "Participation",
+    icon: <ParticipationIcon />,
+    // it reads Roll Call when it mounts
+    keepMounted: false,
+    collapsedByDefault: () => true,
+    Content: memo(function ParticipationPane({ courseName }: PaneContext) {
+      return (
+        <ClientOnly>
+          <Participation key={courseName} courseName={courseName} />
+        </ClientOnly>
+      );
+    }, sameCourse),
   },
   {
     id: "errors",
