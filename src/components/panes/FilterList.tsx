@@ -45,18 +45,32 @@ export function FilterList({
       ))}
       {searches.map((search) => (
       <div key={search.label} className="flex items-center gap-1.5">
-        {/* the whole line but its box turns the search on and off, as every line does */}
+        {/* the line but its box (and ↻) turns the search on and off, as every line does */}
         <button
           className={"unstyled !p-0 !font-normal inline-flex items-center gap-1.5 hover:text-slate-50 " + (search.on ? "text-slate-50" : "")}
           aria-pressed={search.on}
           aria-label={`${search.count ?? ""} ${search.label}`.trim()}
-          title={search.on ? "Showing only what the search matches: click to stop" : "Click to show only what the search matches"}
+          title={toggleTitle(search.on)}
           onClick={search.toggle}
         >
           <OnMark on={search.on} />
           <span className={countColumn}>{search.count}</span>
           <span className="w-4 text-center">🔍</span>
-          <span className="whitespace-nowrap">{search.label}</span>
+        </button>
+        {/* ↻ beside the search icon, for a search that doesn't follow edits on its own */}
+        {search.refresh && (
+          <button className="unstyled !p-0 w-4 flex-none text-base leading-none text-slate-300 hover:text-slate-50" title={`Search ${search.of} again, as the items are now (edits since aren't searched until then)`} aria-label={`Search ${search.of} again`} onClick={search.refresh}>
+            ↻
+          </button>
+        )}
+        <button
+          tabIndex={-1}
+          aria-hidden
+          className={"unstyled !p-0 !font-normal whitespace-nowrap hover:text-slate-50 " + (search.on ? "text-slate-50" : "")}
+          title={toggleTitle(search.on)}
+          onClick={search.toggle}
+        >
+          {search.label}
         </button>
         <input
           type="search"
@@ -71,11 +85,6 @@ export function FilterList({
           }}
           className="flex-1 min-w-0 rounded border border-slate-700 bg-gray-950 px-2 py-0.5 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
         />
-        {search.refresh && (
-          <button className="unstyled !p-0 w-5 text-base leading-none text-slate-300 hover:text-slate-50" title={`Search ${search.of} again, as the items are now (edits since aren't searched until then)`} aria-label={`Search ${search.of} again`} onClick={search.refresh}>
-            ↻
-          </button>
-        )}
       </div>
       ))}
       {/* how many show, and what to do with them */}
@@ -108,6 +117,7 @@ export function FilterList({
 }
 
 const rule = "!my-1 border-slate-600";
+const toggleTitle = (on: boolean) => (on ? "Showing only what the search matches: click to stop" : "Click to show only what the search matches");
 // the counts line up, right-aligned, whatever their width
 const countColumn = "tabular-nums text-slate-100 w-6 text-end flex-none";
 
