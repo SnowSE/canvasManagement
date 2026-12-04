@@ -28,6 +28,22 @@ export function plotted<P extends { rate?: number }>(line: P[], width: number, h
   return line.flatMap((point, i) => (point.rate === undefined ? [] : [{ point, x: i * step, y: (1 - point.rate) * height }]));
 }
 
+/** Takes values one at a time and gives back the mean of the last `window` of them. */
+function runningMean(window: number) {
+  const values: number[] = [];
+  return (value: number) => {
+    values.push(value);
+    const recent = values.slice(-Math.max(1, window));
+    return recent.reduce((a, b) => a + b, 0) / recent.length;
+  };
+}
+
+/** The class's line as a running average: each marked day's rate becomes the mean of the last `window` marked days' rates. */
+export function smoothed(line: AttendancePoint[], window: number): AttendancePoint[] {
+  const average = runningMean(window);
+  return line.map((point) => (point.rate === undefined ? point : { ...point, rate: average(point.rate) }));
+}
+
 /** A student's class day: the mark, the badges with it, and the running average up to it; a day the student was not marked has none of them. */
 export type StudentDay = { day: string; mark?: AttendanceStatus; badges: string[]; rate?: number };
 /** An absence with a badge was arranged (Roll Call's "ABSENT - PREARRANGED" and its like). */
@@ -41,13 +57,11 @@ export type StudentLine = { id: string; days: StudentDay[]; arranged: number } &
 export function studentLines(days: DayAttendance[], window: number): StudentLine[] {
   const ids = [...new Set(days.flatMap(({ marks }) => Object.keys(marks)))];
   return ids.map((id) => {
-    const came: number[] = [];
+    const average = runningMean(window);
     const line = days.map(({ day, marks, badges }): StudentDay => {
       const mark = marks[id];
       if (!mark) return { day, badges: [] };
-      came.push(mark === "absent" ? 0 : 1);
-      const recent = came.slice(-Math.max(1, window));
-      return { day, mark, badges: badges?.[id] ?? [], rate: recent.reduce((a, b) => a + b, 0) / recent.length };
+      return { day, mark, badges: badges?.[id] ?? [], rate: average(mark === "absent" ? 0 : 1) };
     });
     const count = (status: AttendanceStatus) => line.filter(({ mark }) => mark === status).length;
     return { id, days: line, present: count("present"), late: count("late"), absent: count("absent"), arranged: line.filter(arranged).length };

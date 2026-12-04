@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { attendanceLine, DayAttendance, isoDay, plotted, studentLines } from "./attendance";
+import { attendanceLine, DayAttendance, isoDay, plotted, smoothed, studentLines } from "./attendance";
 
 describe("attendanceLine", () => {
   it("is the share of marked students who came, a late one among them", () => {
@@ -50,5 +50,15 @@ describe("studentLines", () => {
       { id: "100201", present: 1, late: 1, absent: 1, arranged: 0 },
       { id: "100202", present: 0, late: 1, absent: 1, arranged: 1 },
     ]);
+  });
+});
+
+describe("smoothed", () => {
+  const point = (rate?: number) => ({ day: "d", present: 0, late: 0, absent: 0, rate });
+  it("averages the last marked days' rates, an unmarked day staying a gap and not counting", () => {
+    expect(smoothed([point(1), point(), point(0.5), point(0)], 2).map((p) => p.rate)).toEqual([1, undefined, 0.75, 0.25]);
+  });
+  it("is the days' own rates over a window of one", () => {
+    expect(smoothed([point(1), point(0.5)], 1).map((p) => p.rate)).toEqual([1, 0.5]);
   });
 });

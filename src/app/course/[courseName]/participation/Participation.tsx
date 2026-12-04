@@ -1,5 +1,5 @@
 "use client";
-import { ReactNode, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { Spinner } from "@/components/Spinner";
@@ -11,29 +11,43 @@ import {
   DayAttendance,
   isoDay,
   plotted,
+  smoothed,
   StudentDay,
   StudentLine,
   studentLines,
 } from "@/features/canvas/participation/attendance";
 
-const dayName = (day: string) => new Date(`${day}T12:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+const dateOf = (day: string) => new Date(`${day}T12:00`);
+const dayName = (day: string) => dateOf(day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+const monthName = (day: string) => dateOf(day).toLocaleDateString(undefined, { month: "short" });
+const startsMonth = (days: { day: string }[], i: number) => i === 0 || days[i].day.slice(0, 7) !== days[i - 1].day.slice(0, 7);
 const said = ({ day, present, late, absent }: AttendancePoint) =>
   `${dayName(day)}: ${present + late} of ${present + late + absent} here${late ? `, ${late} late` : ""}`;
 
-// the plot's box, inside room for the scale on the left and the months below
+// how a student's day shows, in the chart's dots and the table's cells: a letter as well as a colour
+const kinds = {
+  present: { letter: "·", text: "text-slate-600", fill: "", label: "here" },
+  late: { letter: "L", text: "text-amber-400", fill: "fill-amber-400", label: "late" },
+  absent: { letter: "A", text: "text-rose-400", fill: "fill-rose-400", label: "absent" },
+  arranged: { letter: "E", text: "text-violet-400", fill: "fill-violet-400", label: "absent, arranged" },
+};
+const kindOf = (day: StudentDay) => (day.mark ? kinds[arranged(day) ? "arranged" : day.mark] : undefined);
+const dayNote = (day: StudentDay) => `${dayName(day.day)}: ${kindOf(day)?.label ?? "not marked"}${day.badges.length ? ` (${day.badges.join(", ")})` : ""}`;
+
+// the plot's box, inside room for the scale on the left, the months below and the last month's name on the right
 const width = 600;
-const height = 160;
+const height = 180;
 const left = 34;
 const below = 18;
 const right = 26;
+const path = (marks: { x: number; y: number }[]) => marks.map(({ x, y }) => `${x},${y}`).join(" ");
 
-function AttendanceChart({ line }: { line: AttendancePoint[] }) {
-  const marks = plotted(line, width, height);
+/** The class's line over every student's, all running averages; the picked student's line stands out, with its late and absent days marked. */
+function AttendanceChart({ line, students, picked }: { line: AttendancePoint[]; students: StudentLine[]; picked?: StudentLine }) {
   const step = line.length > 1 ? width / (line.length - 1) : 0;
-  // each month named under its first class day
-  const months = line.flatMap(({ day }, i) => (i === 0 || day.slice(0, 7) !== line[i - 1].day.slice(0, 7) ? [{ i, day }] : []));
+  const classMarks = plotted(line, width, height);
   return (
-    <svg viewBox={`${-left} -8 ${width + left + right} ${height + below + 8}`} className="w-full text-slate-400" role="img" aria-label="Class attendance by class day">
+    <svg viewBox={`${-left} -8 ${width + left + right} ${height + below + 8}`} className="w-full text-slate-400" role="img" aria-label="Attendance by class day: the class and each student, as running averages">
       {[1, 0.5, 0].map((rate) => (
         <g key={rate}>
           <line x1={0} x2={width} y1={(1 - rate) * height} y2={(1 - rate) * height} stroke="currentColor" strokeOpacity={0.25} />
@@ -42,97 +56,137 @@ function AttendanceChart({ line }: { line: AttendancePoint[] }) {
           </text>
         </g>
       ))}
-      {months.map(({ i, day }) => (
-        <text key={day} x={i * step} y={height + 14} fontSize={11} fill="currentColor">
-          {new Date(`${day}T12:00`).toLocaleDateString(undefined, { month: "short" })}
-        </text>
+      {line.map(({ day }, i) =>
+        startsMonth(line, i) ? (
+          <text key={day} x={i * step} y={height + 14} fontSize={11} fill="currentColor">
+            {monthName(day)}
+          </text>
+        ) : null,
+      )}
+      {students.map((student) => (
+        <polyline key={student.id} points={path(plotted(student.days, width, height))} fill="none" strokeWidth={1} strokeLinejoin="round" stroke="currentColor" strokeOpacity={picked ? 0.2 : 0.45} />
       ))}
-      <polyline points={marks.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-sky-400" />
-      {marks.map(({ point, x, y }) => (
-        <g key={point.day}>
-          <circle cx={x} cy={y} r={4} strokeWidth={2} className="fill-sky-400 stroke-slate-900" />
-          {/* a wider target than the dot, for the pointer */}
-          <circle cx={x} cy={y} r={9} fill="transparent">
-            <title>{said(point)}</title>
-          </circle>
+      <polyline points={path(classMarks)} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-sky-400" strokeOpacity={picked ? 0.45 : 1} />
+      {!picked &&
+        classMarks.map(({ point, x, y }) => (
+          <g key={point.day}>
+            <circle cx={x} cy={y} r={3} strokeWidth={1.5} className="fill-sky-400 stroke-slate-900" />
+            {/* a wider target than the dot, for the pointer */}
+            <circle cx={x} cy={y} r={8} fill="transparent">
+              <title>{said(point)}</title>
+            </circle>
+          </g>
+        ))}
+      {picked && (
+        <g>
+          <polyline points={path(plotted(picked.days, width, height))} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-slate-100" />
+          {plotted(picked.days, width, height).map(({ point, x, y }) =>
+            point.mark === "present" ? null : (
+              <g key={point.day}>
+                <circle cx={x} cy={y} r={4} strokeWidth={2} className={`${kindOf(point)?.fill} stroke-slate-900`} />
+                <circle cx={x} cy={y} r={9} fill="transparent">
+                  <title>{dayNote(point)}</title>
+                </circle>
+              </g>
+            ),
+          )}
         </g>
-      ))}
+      )}
     </svg>
   );
 }
 
-// a student's days: the running average as a line, and a dot where the student was late, absent, or absent by arrangement
-const rowHeight = 40;
-const dotClass = (day: StudentDay) => (arranged(day) ? "fill-violet-400" : day.mark === "late" ? "fill-amber-400" : "fill-rose-400");
-const dayNote = (day: StudentDay) => `${dayName(day.day)}: ${arranged(day) ? "absent, arranged" : day.mark}${day.badges.length ? ` (${day.badges.join(", ")})` : ""}`;
-
-function StudentRow({ line, name }: { line: StudentLine; name: string }) {
-  const marks = plotted(line.days, width, rowHeight);
+/** Every student's every class day, a letter a cell; pointing at a row (or clicking, to keep it) picks the student in the chart. */
+function AttendanceTable({ students, name, pickedId, onPoint, onPick }: { students: StudentLine[]; name: (student: StudentLine, i: number) => string; pickedId?: string; onPoint: (id?: string) => void; onPick: (id: string) => void }) {
+  const days = students[0]?.days ?? [];
+  const sticky = "sticky left-0 bg-slate-900";
+  const cell = "border-0! py-0.5!";
   return (
-    <div className="border-t border-slate-800 py-1">
-      <div className="flex justify-between gap-3 text-slate-300">
-        <span className="truncate">{name}</span>
-        <span className="shrink-0 text-slate-500">
-          {line.late} late · {line.absent - line.arranged} absent · {line.arranged} arranged
-        </span>
-      </div>
-      <svg viewBox={`${-left} -6 ${width + left + right} ${rowHeight + 12}`} className="w-full text-slate-400" role="img" aria-label={`${name}: attendance, running average`}>
-        <line x1={0} x2={width} y1={0} y2={0} stroke="currentColor" strokeOpacity={0.15} />
-        <line x1={0} x2={width} y1={rowHeight} y2={rowHeight} stroke="currentColor" strokeOpacity={0.15} />
-        <polyline points={marks.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-sky-400" />
-        {marks.map(({ point, x, y }) =>
-          point.mark === "present" ? null : (
-            <g key={point.day}>
-              <circle cx={x} cy={y} r={4} strokeWidth={2} className={`${dotClass(point)} stroke-slate-900`} />
-              <circle cx={x} cy={y} r={9} fill="transparent">
-                <title>{dayNote(point)}</title>
-              </circle>
-            </g>
-          ),
-        )}
-      </svg>
-    </div>
+    // the app's tables (globals.css) scroll sideways themselves, and are roomier and ruled: undone here, cell by cell
+    <table className="border-0! text-xs whitespace-nowrap" onMouseLeave={() => onPoint(undefined)}>
+        <thead className="text-xs!">
+          <tr className="text-slate-500">
+            <th className={`${sticky} ${cell} px-2! text-left font-normal`}>Student</th>
+            {(["late", "absent", "arranged"] as const).map((kind) => (
+              <th key={kind} className={`${cell} px-1! font-normal ${kinds[kind].text}`} title={`Days ${kinds[kind].label}`}>
+                {kinds[kind].letter}
+              </th>
+            ))}
+            {days.map(({ day }, i) => (
+              <th key={day} className={`${cell} w-5 min-w-5 px-0! text-center align-bottom font-normal`} title={dayName(day)}>
+                {startsMonth(days, i) && <div className="text-left">{monthName(day)}</div>}
+                {dateOf(day).getDate()}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {students.map((student, i) => (
+            <tr key={student.id} className={`cursor-pointer ${student.id === pickedId ? "bg-slate-800" : ""}`} onMouseEnter={() => onPoint(student.id)} onClick={() => onPick(student.id)}>
+              <td className={`${sticky} ${cell} max-w-48 truncate px-2! text-slate-300`}>{name(student, i)}</td>
+              <td className={`${cell} px-1! text-center text-slate-400`}>{student.late}</td>
+              <td className={`${cell} px-1! text-center text-slate-400`}>{student.absent - student.arranged}</td>
+              <td className={`${cell} px-1! text-center text-slate-400`}>{student.arranged}</td>
+              {student.days.map((day) => (
+                <td key={day.day} className={`${cell} px-0! text-center ${kindOf(day)?.text ?? ""}`} title={dayNote(day)}>
+                  {kindOf(day)?.letter}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
   );
 }
 
-const Key = ({ dot, children }: { dot: string; children: ReactNode }) => (
-  <span className="inline-flex items-center gap-1">
-    <span className={`inline-block size-2 rounded-full ${dot}`} />
-    {children}
-  </span>
-);
-
-/** Each student's running average, under the class's line; names from the roster, shown when asked for. */
-function Students({ courseName, days }: { courseName: string; days: DayAttendance[] }) {
+function Attendance({ courseName, days }: { courseName: string; days: DayAttendance[] }) {
   const trpc = useTRPC();
   const roster = useQuery(trpc.roster.students.queryOptions(courseName, { staleTime: Infinity, retry: false }));
   const [named, setNamed] = useState(false);
   const [span, setSpan] = useState(5);
+  // the student the pointer is on, else the one clicked
+  const [pointed, setPointed] = useState<string>();
+  const [kept, setKept] = useState<string>();
   const sortableNames = new Map(roster.data?.students.map((s) => [String(s.id), s.sortableName]));
   // in the roster's order (by name), whether or not the names show; a student no longer on it last
-  const lines = studentLines(days, span).sort((a, b) => (sortableNames.get(a.id) ?? "\uffff").localeCompare(sortableNames.get(b.id) ?? "\uffff"));
+  const students = studentLines(days, span).sort((a, b) => (sortableNames.get(a.id) ?? "￿").localeCompare(sortableNames.get(b.id) ?? "￿"));
+  const daily = attendanceLine(days);
+  const marked = daily.filter((point) => point.rate !== undefined).length;
+  const pickedId = pointed ?? kept;
   return (
-    <details className="mt-3">
-      <summary className="cursor-pointer text-slate-300">Students ({lines.length})</summary>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-slate-400">
-        <label className="flex items-center gap-1">
-          <input type="checkbox" checked={named} onChange={(e) => setNamed(e.target.checked)} /> Names
-        </label>
+    <>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1 text-slate-400">
         <label className="flex items-center gap-1">
           Average over
           <input type="number" min={1} max={99} value={span} onChange={(e) => setSpan(Math.max(1, Number(e.target.value) || 1))} className="w-14 px-1 py-0" />
           class days
         </label>
-        <Key dot="bg-amber-400">late</Key>
-        <Key dot="bg-rose-400">absent</Key>
-        <Key dot="bg-violet-400">absent, arranged</Key>
+        <label className="flex items-center gap-1">
+          <input type="checkbox" checked={named} onChange={(e) => setNamed(e.target.checked)} /> Names
+        </label>
       </div>
-      <div>
-        {lines.map((line, i) => (
-          <StudentRow key={line.id} line={line} name={named ? (sortableNames.get(line.id) ?? "Not on the roster") : `Student ${i + 1}`} />
-        ))}
-      </div>
-    </details>
+      <AttendanceChart line={smoothed(daily, span)} students={students} picked={students.find((s) => s.id === pickedId)} />
+      <p className="text-slate-500">
+        The class in blue, each student in grey. Attendance taken on {marked} of {daily.length} class days so far. Late counts as here; days with no attendance taken are left out.
+      </p>
+      <details className="mt-3" open>
+        <summary className="cursor-pointer text-slate-300">Students ({students.length})</summary>
+        <div className="flex flex-wrap gap-x-4 py-1 text-slate-500">
+          {(["late", "absent", "arranged"] as const).map((kind) => (
+            <span key={kind}>
+              <span className={kinds[kind].text}>{kinds[kind].letter}</span> {kinds[kind].label}
+            </span>
+          ))}
+        </div>
+        <AttendanceTable
+          students={students}
+          name={(student, i) => (named ? (sortableNames.get(student.id) ?? "Not on the roster") : `Student ${i + 1}`)}
+          pickedId={pickedId}
+          onPoint={setPointed}
+          onPick={(id) => setKept((was) => (was === id ? undefined : id))}
+        />
+      </details>
+    </>
   );
 }
 
@@ -141,8 +195,6 @@ export default function Participation({ courseName }: { courseName: string }) {
   const trpc = useTRPC();
   // asked for when the pane opens and when ↻ is pressed: each asking reads every class day from Roll Call
   const { data, error, isFetching, refetch } = useQuery(trpc.participation.attendance.queryOptions({ courseName, today: isoDay(new Date()) }, { staleTime: Infinity, retry: false }));
-  const line = data && attendanceLine(data.days);
-  const marked = line?.filter((point) => point.rate !== undefined).length;
   return (
     <div className="px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
@@ -154,15 +206,7 @@ export default function Participation({ courseName }: { courseName: string }) {
       </div>
       {error && <p className="text-rose-300">{error.message}</p>}
       {data && !data.rollCall && <p className="text-slate-500">This course has no Roll Call Attendance assignment in Canvas.</p>}
-      {line && data.rollCall && (
-        <>
-          <AttendanceChart line={line} />
-          <p className="text-slate-500">
-            Attendance taken on {marked} of {line.length} class days so far. A student marked late counts as here; days with no attendance taken are left out.
-          </p>
-          <Students courseName={courseName} days={data.days} />
-        </>
-      )}
+      {data?.rollCall && <Attendance courseName={courseName} days={data.days} />}
     </div>
   );
 }
