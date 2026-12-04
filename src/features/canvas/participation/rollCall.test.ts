@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { openRollCall, readMarks, Send } from "./rollCall";
+import { openRollCall, readBadges, readMarks, Send } from "./rollCall";
 
 // the hops of a launch, as Canvas and Roll Call answered them (invented ids)
 const canvas = "https://snow.instructure.com";
@@ -58,9 +58,9 @@ describe("openRollCall", () => {
     expect(calls).toHaveLength(1);
   });
   it("stops at a redirect to any other site, without asking it anything", async () => {
-    const { calls, send } = launch({ [`GET ${canvas}/login/oauth2/auth?client_id=1`]: () => redirect("https://kc.snow.edu/realms/x?secret=1") });
-    await expect(openRollCall(launchUrl, send)).rejects.toThrow("stopped at kc.snow.edu/realms/x");
-    expect(calls.some((c) => c.url.includes("kc.snow.edu"))).toBe(false);
+    const { calls, send } = launch({ [`GET ${canvas}/login/oauth2/auth?client_id=1`]: () => redirect("https://sso.example.edu/realms/x?secret=1") });
+    await expect(openRollCall(launchUrl, send)).rejects.toThrow("stopped at sso.example.edu/realms/x");
+    expect(calls.some((c) => c.url.includes("sso.example.edu"))).toBe(false);
   });
   it("stops at a page Canvas shows instead of passing through (its authorize page), and accepts nothing", async () => {
     const { calls, send } = launch({ [`GET ${canvas}/login/oauth2/auth?client_id=1`]: () => page("<form action='/login/oauth2/accept' method='post'>") });
@@ -96,6 +96,25 @@ describe("readMarks", () => {
   it("asks only for a day", async () => {
     const { calls, send } = wire({});
     await expect(readMarks(session, "2026-09-02&x=1", send)).rejects.toThrow("not a day");
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("readBadges", () => {
+  const session = { sectionId: "8001", cookie: "_instructure-rollcall_session=r2" };
+  const url = `${rollCall}/awards?course_id=7001&student_id=100202&class_date=2026-09-02`;
+  it("names the badges given that day, not the ones only on offer", async () => {
+    const rows = [
+      { id: 55, student_id: "100202", teacher_id: "5", badge: { name: "ABSENT - PREARRANGED" } },
+      { id: null, student_id: "100202", badge: { name: "PARTICIPATION" } },
+    ];
+    const { calls, send } = wire({ [`GET ${url}`]: () => Response.json(rows) });
+    expect(await readBadges(session, 7001, "100202", "2026-09-02", send)).toEqual(["ABSENT - PREARRANGED"]);
+    expect(calls).toEqual([{ url, method: "GET", cookie: session.cookie, body: undefined }]);
+  });
+  it("asks only for a student's day", async () => {
+    const { calls, send } = wire({});
+    await expect(readBadges(session, 7001, "100202&x=1", "2026-09-02", send)).rejects.toThrow("not a student's day");
     expect(calls).toHaveLength(0);
   });
 });

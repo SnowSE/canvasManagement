@@ -130,3 +130,14 @@ export async function readMarks(session: RollCallSession, day: string, send: Sen
   for (const row of rows) if (isStatus(row.attendance) && row.student_id != null) marks[String(row.student_id)] = row.attendance;
   return marks;
 }
+
+/** The badges given to a student on a class day, by name (the school's own tags, "ABSENT - PREARRANGED" among them). */
+export async function readBadges(session: RollCallSession, canvasCourseId: number, studentId: string, day: string, send: Send = plainly): Promise<string[]> {
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || !/^\d+$/.test(studentId) || !Number.isInteger(canvasCourseId)) throw new Error("not a student's day");
+  const url = `${rollCallOrigin}/awards?course_id=${canvasCourseId}&student_id=${studentId}&class_date=${day}`;
+  const response = await send(url, { headers: { accept: "application/json", cookie: session.cookie } });
+  if (response.status !== 200) throw new Error(`Roll Call session ended (${response.status})`);
+  // one row for each badge there is; the ones given have an id
+  const rows = (await response.json()) as { id?: unknown; badge?: { name?: unknown } }[];
+  return rows.flatMap((row) => (row.id != null && typeof row.badge?.name === "string" ? [row.badge.name] : []));
+}

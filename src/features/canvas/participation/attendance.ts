@@ -3,8 +3,8 @@ export type AttendanceStatus = (typeof attendanceStatuses)[number];
 
 /** How each student was marked on a class day, by Canvas id; a student nobody marked is left out. */
 export type Marks = Record<string, AttendanceStatus>;
-/** A class day (YYYY-MM-DD) and its marks. */
-export type DayAttendance = { day: string; marks: Marks };
+/** A class day (YYYY-MM-DD), its marks, and the Roll Call badges given that day to students marked absent or late (by Canvas id). */
+export type DayAttendance = { day: string; marks: Marks; badges?: Record<string, string[]> };
 
 /** A day as Roll Call names it, by the clock's own date. */
 export const isoDay = (date: Date) =>
@@ -22,8 +22,34 @@ export function attendanceLine(days: DayAttendance[]): AttendancePoint[] {
   });
 }
 
-/** Where the line's marked days sit in a box: days spread evenly left to right (unmarked ones keep their place, empty), 100% at the top. */
-export function plotted(line: AttendancePoint[], width: number, height: number) {
+/** Where a line's days that have a rate sit in a box: days spread evenly left to right (the others keep their place, empty), 100% at the top. */
+export function plotted<P extends { rate?: number }>(line: P[], width: number, height: number) {
   const step = line.length > 1 ? width / (line.length - 1) : 0;
   return line.flatMap((point, i) => (point.rate === undefined ? [] : [{ point, x: i * step, y: (1 - point.rate) * height }]));
+}
+
+/** A student's class day: the mark, the badges with it, and the running average up to it; a day the student was not marked has none of them. */
+export type StudentDay = { day: string; mark?: AttendanceStatus; badges: string[]; rate?: number };
+/** An absence with a badge was arranged (Roll Call's "ABSENT - PREARRANGED" and its like). */
+export const arranged = ({ mark, badges }: StudentDay) => mark === "absent" && badges.length > 0;
+export type StudentLine = { id: string; days: StudentDay[]; arranged: number } & Record<AttendanceStatus, number>;
+
+/**
+ * Each student's attendance, day by day, with a running average: the share
+ * of the student's last `window` marked days they came to (late ones too).
+ */
+export function studentLines(days: DayAttendance[], window: number): StudentLine[] {
+  const ids = [...new Set(days.flatMap(({ marks }) => Object.keys(marks)))];
+  return ids.map((id) => {
+    const came: number[] = [];
+    const line = days.map(({ day, marks, badges }): StudentDay => {
+      const mark = marks[id];
+      if (!mark) return { day, badges: [] };
+      came.push(mark === "absent" ? 0 : 1);
+      const recent = came.slice(-Math.max(1, window));
+      return { day, mark, badges: badges?.[id] ?? [], rate: recent.reduce((a, b) => a + b, 0) / recent.length };
+    });
+    const count = (status: AttendanceStatus) => line.filter(({ mark }) => mark === status).length;
+    return { id, days: line, present: count("present"), late: count("late"), absent: count("absent"), arranged: line.filter(arranged).length };
+  });
 }

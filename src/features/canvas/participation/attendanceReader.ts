@@ -5,7 +5,7 @@ import { axiosClient } from "@/services/axiosUtils";
 import { canvasApi } from "../services/canvasServiceUtils";
 import { canvasAssignmentService } from "../services/canvasAssignmentService";
 import { DayAttendance, Marks } from "./attendance";
-import { openRollCall, readMarks, rollCallHost, RollCallSession } from "./rollCall";
+import { openRollCall, readBadges, readMarks, rollCallHost, RollCallSession } from "./rollCall";
 
 export type CourseAttendance = { rollCall: boolean; days: DayAttendance[] };
 
@@ -14,12 +14,32 @@ type Ports = {
   launchUrl: (canvasCourseId: number) => Promise<string | undefined>;
   open: (launchUrl: string) => Promise<RollCallSession>;
   read: (session: RollCallSession, day: string) => Promise<Marks>;
+  /** The badges a student was given on a day. */
+  badges: (session: RollCallSession, canvasCourseId: number, studentId: string, day: string) => Promise<string[]>;
 };
 
-// Roll Call answers a few at a time, as its own page would ask
+// Roll Call is asked a few questions at a time, as its own page would ask
 const atOnce = 3;
 
-export function createAttendanceReader({ launchUrl, open, read }: Ports) {
+/** Runs what it is given, no more than `max` at once; the rest wait their turn. */
+function limit(max: number) {
+  let free = max;
+  const waiting: (() => void)[] = [];
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    if (free > 0) free--;
+    else await new Promise<void>((go) => waiting.push(go));
+    try {
+      return await work();
+    } finally {
+      // the turn passes straight to the next in line
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
+  };
+}
+
+export function createAttendanceReader({ launchUrl, open, read, badges }: Ports) {
   const sessions = new Map<number, Promise<RollCallSession | undefined>>();
 
   const forget = (canvasCourseId: number, session: Promise<unknown>) => {
@@ -39,12 +59,14 @@ export function createAttendanceReader({ launchUrl, open, read }: Ports) {
     let asked = sessionFor(canvasCourseId);
     if (!(await asked)) return { rollCall: false, days: [] };
     let renewed = false;
-    const marksOn = async (day: string): Promise<DayAttendance> => {
+    const inTurn = limit(atOnce);
+    const ask = async <T>(question: (session: RollCallSession) => Promise<T>): Promise<T> => {
+      const of = (session: RollCallSession) => inTurn(() => question(session));
       const mine = asked;
       try {
-        return { day, marks: await read((await mine)!, day) };
+        return await of((await mine)!);
       } catch (error) {
-        // the session ended: one new sign-in for this asking, shared by the days that found out together
+        // the session ended: one new sign-in for this asking, shared by the questions that found out together
         if (asked === mine) {
           if (renewed) throw error;
           renewed = true;
@@ -53,12 +75,18 @@ export function createAttendanceReader({ launchUrl, open, read }: Ports) {
         }
         const session = await asked;
         if (!session) throw new Error("Roll Call is no longer in the course", { cause: error });
-        return { day, marks: await read(session, day) };
+        return of(session);
       }
     };
-    const all: DayAttendance[] = [];
-    for (let i = 0; i < days.length; i += atOnce) all.push(...(await Promise.all(days.slice(i, i + atOnce).map(marksOn))));
-    return { rollCall: true, days: all };
+    const marksOn = async (day: string): Promise<DayAttendance> => {
+      const marks = await ask((session) => read(session, day));
+      // badges say why (an absence arranged beforehand): asked for where a student was not simply present
+      const flagged = Object.keys(marks).filter((id) => marks[id] !== "present");
+      const given = await Promise.all(flagged.map((id) => ask((session) => badges(session, canvasCourseId, id, day))));
+      const withBadges = flagged.flatMap((id, i) => (given[i].length ? [[id, given[i]] as const] : []));
+      return withBadges.length ? { day, marks, badges: Object.fromEntries(withBadges) } : { day, marks };
+    };
+    return { rollCall: true, days: await Promise.all(days.map(marksOn)) };
   };
 }
 
@@ -77,4 +105,4 @@ async function rollCallLaunchUrl(canvasCourseId: number) {
   return data.url;
 }
 
-export const courseAttendance = createAttendanceReader({ launchUrl: rollCallLaunchUrl, open: openRollCall, read: readMarks });
+export const courseAttendance = createAttendanceReader({ launchUrl: rollCallLaunchUrl, open: openRollCall, read: readMarks, badges: readBadges });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { attendanceLine, isoDay, plotted } from "./attendance";
+import { attendanceLine, DayAttendance, isoDay, plotted, studentLines } from "./attendance";
 
 describe("attendanceLine", () => {
   it("is the share of marked students who came, a late one among them", () => {
@@ -26,5 +26,29 @@ describe("plotted", () => {
   });
   it("puts a lone day at the left edge", () => {
     expect(plotted([point("a", 0)], 200, 100)).toMatchObject([{ x: 0, y: 100 }]);
+  });
+});
+
+describe("studentLines", () => {
+  const days: DayAttendance[] = [
+    { day: "2026-09-02", marks: { "100201": "present", "100202": "absent" }, badges: { "100202": ["ABSENT - PREARRANGED"] } },
+    { day: "2026-09-04", marks: {} },
+    { day: "2026-09-09", marks: { "100201": "absent", "100202": "late" } },
+    { day: "2026-09-11", marks: { "100201": "late" } },
+  ];
+  it("averages each student's last marked days, a late one counting as there", () => {
+    const [priya] = studentLines(days, 2);
+    expect(priya.days.map((d) => d.rate)).toEqual([1, undefined, 0.5, 0.5]);
+    expect(studentLines(days, 3)[0].days.at(-1)?.rate).toBeCloseTo(2 / 3);
+  });
+  it("leaves a gap where the student was not marked, and averages past it", () => {
+    const owen = studentLines(days, 5)[1];
+    expect(owen.days.map((d) => d.rate)).toEqual([0, undefined, 0.5, undefined]);
+  });
+  it("counts each kind of day, an absence with a badge as arranged", () => {
+    expect(studentLines(days, 5)).toMatchObject([
+      { id: "100201", present: 1, late: 1, absent: 1, arranged: 0 },
+      { id: "100202", present: 0, late: 1, absent: 1, arranged: 1 },
+    ]);
   });
 });

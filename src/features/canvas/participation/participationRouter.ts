@@ -8,11 +8,13 @@ import { courseAttendance } from "./attendanceReader";
 
 export const participationRouter = router({
   /** The course's attendance on each class day so far, as Roll Call has it. */
-  attendance: publicProcedure.input(z.string().describe("course name")).query(async ({ input: courseName }) => {
-    const settings = (await fileStorageService.settings.getAllCoursesSettings()).find((s) => s.name === courseName);
-    if (!settings) throw new Error(`Could not find settings for course ${courseName}`);
-    const today = isoDay(new Date());
-    const days = classDays(settings).map(isoDay).filter((day) => day <= today);
-    return courseAttendance(settings.canvasId, days);
-  }),
+  attendance: publicProcedure
+    // today as the browser's clock has it: the server's may already be on tomorrow
+    .input(z.object({ courseName: z.string(), today: z.string().regex(/^\d{4}-\d\d-\d\d$/) }))
+    .query(async ({ input: { courseName, today } }) => {
+      const settings = (await fileStorageService.settings.getAllCoursesSettings()).find((s) => s.name === courseName);
+      if (!settings) throw new Error(`Could not find settings for course ${courseName}`);
+      const days = classDays(settings).map(isoDay).filter((day) => day <= today && day <= isoDay(new Date()));
+      return courseAttendance(settings.canvasId, days);
+    }),
 });

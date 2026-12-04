@@ -7,6 +7,7 @@ const ports = () => ({
   launchUrl: vi.fn(async (): Promise<string | undefined> => "https://snow.instructure.com/launch"),
   open: vi.fn(async () => session),
   read: vi.fn(async (_s: typeof session, day: string): Promise<Marks> => (day === "2026-09-02" ? { "100201": "present" } : {})),
+  badges: vi.fn(async (_s: typeof session, _course: number, student: string, _day: string): Promise<string[]> => (student === "100202" ? ["ABSENT - PREARRANGED"] : [])),
 });
 
 describe("the attendance reader", () => {
@@ -16,6 +17,29 @@ describe("the attendance reader", () => {
       rollCall: true,
       days: [{ day: "2026-09-02", marks: { "100201": "present" } }, { day: "2026-09-04", marks: {} }],
     });
+  });
+  it("asks for badges only where a student was absent or late, and keeps the ones given", async () => {
+    const p = ports();
+    p.read.mockResolvedValue({ "100201": "present", "100202": "absent", "100203": "late" });
+    expect((await createAttendanceReader(p)(7001, ["2026-09-02"])).days[0].badges).toEqual({ "100202": ["ABSENT - PREARRANGED"] });
+    expect(p.badges.mock.calls.map(([, course, student, day]) => [course, student, day])).toEqual([[7001, "100202", "2026-09-02"], [7001, "100203", "2026-09-02"]]);
+  });
+  it("asks Roll Call no more than three questions at once, marks and badges together", async () => {
+    const p = ports();
+    let asking = 0;
+    let most = 0;
+    const slowly = async <T>(answer: T) => {
+      most = Math.max(most, ++asking);
+      await new Promise((later) => setTimeout(later, 1));
+      asking--;
+      return answer;
+    };
+    p.read.mockImplementation(() => slowly<Marks>({ "100201": "absent", "100202": "absent", "100203": "late", "100204": "absent" }));
+    p.badges.mockImplementation(() => slowly<string[]>([]));
+    const days = ["2026-09-02", "2026-09-04", "2026-09-09", "2026-09-11", "2026-09-14"];
+    expect((await createAttendanceReader(p)(7001, days)).days.map((d) => d.day)).toEqual(days);
+    expect(p.badges).toHaveBeenCalledTimes(20);
+    expect(most).toBe(3);
   });
   it("signs in once for a course, however many ask at once", async () => {
     const p = ports();
@@ -41,19 +65,25 @@ describe("the attendance reader", () => {
     expect(p.open).toHaveBeenCalledTimes(3);
   });
   it("signs in again no more than once for one asking, however many days fail", async () => {
+    const days = ["2026-09-02", "2026-09-04", "2026-09-09", "2026-09-11"];
+    // each day's first answer says the session is over: the days share one new sign-in
     const p = ports();
-    const failing = new Set(["2026-09-02", "2026-09-11"]);
+    const failing = new Set(days);
     p.read.mockImplementation(async (_s, day) => {
-      if (failing.delete(day)) throw new Error("Roll Call session ended (429)");
+      if (failing.delete(day)) throw new Error("Roll Call session ended (302)");
       return {};
     });
-    const days = ["2026-09-02", "2026-09-04", "2026-09-09", "2026-09-11"];
-    await expect(createAttendanceReader(p)(7001, days)).rejects.toThrow("session ended");
+    expect((await createAttendanceReader(p)(7001, days)).days).toHaveLength(4);
     expect(p.open).toHaveBeenCalledTimes(2);
+    // and when the new session is refused too, that is the end of it
+    const q = ports();
+    q.read.mockRejectedValue(new Error("Roll Call session ended (429)"));
+    await expect(createAttendanceReader(q)(7001, days)).rejects.toThrow("session ended");
+    expect(q.open).toHaveBeenCalledTimes(2);
   });
   it("tries a failed sign-in again only when next asked", async () => {
     const p = ports();
-    p.open.mockRejectedValueOnce(new Error("Roll Call sign-in stopped at kc.snow.edu/x"));
+    p.open.mockRejectedValueOnce(new Error("Roll Call sign-in stopped at sso.example.edu/x"));
     const reader = createAttendanceReader(p);
     await expect(reader(7001, ["2026-09-02"])).rejects.toThrow("stopped");
     expect(p.open).toHaveBeenCalledTimes(1);
