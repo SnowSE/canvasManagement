@@ -10,9 +10,11 @@ import {
   attendanceLine,
   DayAttendance,
   isoDay,
+  Mix,
   plotted,
   prearrangedBadge,
   smoothed,
+  stretches,
   StudentDay,
   StudentLine,
   studentLines,
@@ -27,10 +29,10 @@ const said = ({ day, present, late, absent }: AttendancePoint) =>
 
 // how a student's day shows, in the chart's dots and the table's cells: a letter as well as a colour
 const kinds = {
-  present: { letter: "·", text: "text-slate-600", fill: "", label: "here" },
-  late: { letter: "L", text: "text-amber-400", fill: "fill-amber-400", label: "late" },
-  absent: { letter: "A", text: "text-rose-400", fill: "fill-rose-400", label: "absent" },
-  arranged: { letter: "E", text: "text-violet-400", fill: "fill-violet-400", label: "absent, arranged" },
+  present: { letter: "·", text: "text-slate-600", stroke: "", label: "here" },
+  late: { letter: "L", text: "text-amber-400", stroke: "stroke-amber-400", label: "late" },
+  absent: { letter: "A", text: "text-rose-400", stroke: "stroke-rose-400", label: "absent" },
+  arranged: { letter: "E", text: "text-violet-400", stroke: "stroke-violet-400", label: "absent, arranged" },
 };
 const kindOf = (day: StudentDay) => (day.mark ? kinds[arranged(day) ? "arranged" : day.mark] : undefined);
 const dayNote = (day: StudentDay) => `${dayName(day.day)}: ${kindOf(day)?.label ?? "not marked"}${day.badges.length ? ` (${day.badges.join(", ")})` : ""}`;
@@ -42,6 +44,31 @@ const left = 34;
 const below = 18;
 const right = 26;
 const path = (marks: { x: number; y: number }[]) => marks.map(({ x, y }) => `${x},${y}`).join(" ");
+
+/**
+ * A line coloured by what its days were: each day's stretch (see stretches) is
+ * drawn once for each kind of day in its mix, as a dash that long, so that a
+ * stretch over days half here and half absent is half one colour, half the other.
+ * `here` is the colour for the days come to; `said` is what pointing at a day says.
+ */
+function ColouredLine<P extends { day: string; mix?: Mix }>({ marks, here, said }: { marks: { point: P; x: number; y: number }[]; here: string; said: (point: P) => string }) {
+  return (
+    <g fill="none" strokeWidth={2} strokeLinejoin="round">
+      {stretches(marks).map(({ point, path: stretch, parts }) =>
+        parts.map(({ kind, start, share }) => (
+          // the stretch counts as 1 long: the dash is this kind's share of it, starting where the kinds before end
+          <polyline key={`${point.day} ${kind}`} points={path(stretch)} pathLength={1} strokeDasharray={`${share} 1`} strokeDashoffset={-start} className={kind === "present" ? here : kinds[kind].stroke} />
+        )),
+      )}
+      {marks.map(({ point, x, y }) => (
+        // a target for the pointer at each day
+        <circle key={point.day} cx={x} cy={y} r={8} fill="transparent" stroke="none">
+          <title>{said(point)}</title>
+        </circle>
+      ))}
+    </g>
+  );
+}
 
 /** The class's line over every student's, all running averages; the picked student's line stands out, with its late and absent days marked. */
 function AttendanceChart({ line, students, picked, onPoint, onPick }: { line: AttendancePoint[]; students: StudentLine[]; picked?: StudentLine; onPoint: (id?: string) => void; onPick: (id: string) => void }) {
@@ -67,7 +94,9 @@ function AttendanceChart({ line, students, picked, onPoint, onPick }: { line: At
       {students.map((student) => (
         <polyline key={student.id} points={path(plotted(student.days, width, height))} fill="none" strokeWidth={1} strokeLinejoin="round" stroke="currentColor" strokeOpacity={picked ? 0.2 : 0.45} />
       ))}
-      <polyline points={path(classMarks)} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-sky-400" strokeOpacity={picked ? 0.45 : 1} />
+      <g opacity={picked ? 0.4 : 1}>
+        <ColouredLine marks={classMarks} here="stroke-sky-400" said={said} />
+      </g>
       {/* each student's line again, wide and unseen, for the pointer: pointing at a line picks the student, in the table too */}
       {students.map((student) => (
         <polyline
@@ -83,31 +112,7 @@ function AttendanceChart({ line, students, picked, onPoint, onPick }: { line: At
           onClick={() => onPick(student.id)}
         />
       ))}
-      {!picked &&
-        classMarks.map(({ point, x, y }) => (
-          <g key={point.day}>
-            <circle cx={x} cy={y} r={3} strokeWidth={1.5} className="fill-sky-400 stroke-slate-900" />
-            {/* a wider target than the dot, for the pointer */}
-            <circle cx={x} cy={y} r={8} fill="transparent">
-              <title>{said(point)}</title>
-            </circle>
-          </g>
-        ))}
-      {picked && (
-        <g>
-          <polyline points={path(plotted(picked.days, width, height))} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-slate-100" />
-          {plotted(picked.days, width, height).map(({ point, x, y }) =>
-            point.mark === "present" ? null : (
-              <g key={point.day}>
-                <circle cx={x} cy={y} r={4} strokeWidth={2} className={`${kindOf(point)?.fill} stroke-slate-900`} />
-                <circle cx={x} cy={y} r={9} fill="transparent">
-                  <title>{dayNote(point)}</title>
-                </circle>
-              </g>
-            ),
-          )}
-        </g>
-      )}
+      {picked && <ColouredLine marks={plotted(picked.days, width, height)} here="stroke-slate-100" said={dayNote} />}
     </svg>
   );
 }
@@ -254,7 +259,7 @@ function Attendance({ courseName, today, days }: { courseName: string; today: st
       </div>
       <AttendanceChart line={smoothed(daily, span)} students={students} picked={students.find((s) => s.id === pickedId)} onPoint={setPointed} onPick={keep} />
       <p className="text-slate-500">
-        The class in blue, each student in grey. Attendance taken on {marked} of {daily.length} class days so far. Late counts as here; days with no attendance taken are left out.
+        The class in blue, each student in grey; a line turns amber, red or violet for as much of each stretch as its days were late, absent or absent by arrangement. Attendance taken on {marked} of {daily.length} class days so far. Late counts as here; days with no attendance taken are left out.
       </p>
       <details className="mt-3" open>
         <summary className="cursor-pointer text-slate-300">Students ({students.length})</summary>
