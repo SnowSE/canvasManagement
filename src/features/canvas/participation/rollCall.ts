@@ -138,13 +138,22 @@ export async function readMarks(session: RollCallSession, day: string, send: Sen
   return marks;
 }
 
-/** The badges given to a student on a class day, by name (the school's own tags, "ABSENT - PREARRANGED" among them). */
-export async function readBadges(session: RollCallSession, canvasCourseId: number, studentId: string, day: string, send: Send = plainly): Promise<string[]> {
-  if (!/^\d{4}-\d\d-\d\d$/.test(day) || !/^\d+$/.test(studentId) || !Number.isInteger(canvasCourseId)) throw new Error("not a student's day");
+/** A student's class day as Roll Call lists its badges: a row for each badge there is, the ones given having an id. Throws when the session has ended. */
+export async function readAwards(session: RollCallSession, canvasCourseId: number, studentId: string, day: string, send: Send = plainly): Promise<Record<string, unknown>[]> {
+  if (!isDay(day) || !/^\d+$/.test(studentId) || !Number.isInteger(canvasCourseId)) throw new Error("not a student's day");
   const url = `${rollCallOrigin}/awards?course_id=${canvasCourseId}&student_id=${studentId}&class_date=${day}`;
   const response = await send(url, { headers: { accept: "application/json", cookie: session.cookie } });
   if (response.status !== 200) throw new Error(`Roll Call session ended (${response.status})`);
-  // one row for each badge there is; the ones given have an id
-  const rows = (await response.json()) as { id?: unknown; badge?: { name?: unknown } }[];
-  return rows.flatMap((row) => (row.id != null && typeof row.badge?.name === "string" ? [row.badge.name] : []));
+  return (await response.json()) as Record<string, unknown>[];
+}
+
+export const badgeName = (award: Record<string, unknown>) => (award.badge as { name?: unknown } | null)?.name;
+
+/** The badges given to a student on a class day, by name (the school's own tags, "ABSENT - PREARRANGED" among them). */
+export async function readBadges(session: RollCallSession, canvasCourseId: number, studentId: string, day: string, send: Send = plainly): Promise<string[]> {
+  const awards = await readAwards(session, canvasCourseId, studentId, day, send);
+  return awards.flatMap((award) => {
+    const name = badgeName(award);
+    return award.id != null && typeof name === "string" ? [name] : [];
+  });
 }

@@ -46,6 +46,8 @@ export function smoothed(line: AttendancePoint[], window: number): AttendancePoi
 
 /** A student's class day: the mark, the badges with it, and the running average up to it; a day the student was not marked has none of them. */
 export type StudentDay = { day: string; mark?: AttendanceStatus; badges: string[]; rate?: number };
+/** The Roll Call badge for an absence arranged beforehand, as the school named it. */
+export const prearrangedBadge = "ABSENT - PREARRANGED";
 /** An absence with a badge was arranged (Roll Call's "ABSENT - PREARRANGED" and its like). */
 export const arranged = ({ mark, badges }: StudentDay) => mark === "absent" && badges.length > 0;
 export type StudentLine = { id: string; days: StudentDay[]; arranged: number } & Record<AttendanceStatus, number>;

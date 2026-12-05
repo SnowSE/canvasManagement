@@ -11,6 +11,7 @@ import {
   DayAttendance,
   isoDay,
   plotted,
+  prearrangedBadge,
   smoothed,
   StudentDay,
   StudentLine,
@@ -170,10 +171,12 @@ function AttendanceTable({ students, name, pickedId, onPoint, onPick, editable, 
 }
 
 const choices = [
-  { attendance: "present", label: "Here" },
-  { attendance: "late", label: "Late" },
-  { attendance: "absent", label: "Absent" },
-  { attendance: null, label: "Not marked" },
+  { attendance: "present", prearranged: false, label: "Here" },
+  { attendance: "late", prearranged: false, label: "Late" },
+  { attendance: "absent", prearranged: false, label: "Absent" },
+  // absent, with Roll Call's badge that says it was arranged beforehand
+  { attendance: "absent", prearranged: true, label: "Prearranged" },
+  { attendance: null, prearranged: false, label: "Not marked" },
 ] as const;
 
 function Attendance({ courseName, today, days }: { courseName: string; today: string; days: DayAttendance[] }) {
@@ -282,14 +285,14 @@ function Attendance({ courseName, today, days }: { courseName: string; today: st
               {nameOf(chosenStudent, students.indexOf(chosenStudent))} · {dayName(chosenDay.day)}
               {chosenDay.day !== isoDay(new Date()) && <span className="text-amber-400"> (a past day)</span>}
             </span>
-            {choices.map(({ attendance, label }) => (
+            {choices.map(({ attendance, prearranged, label }) => (
               <button
                 key={label}
                 className="px-2 py-0.5 text-sm"
-                disabled={mark.isPending || (chosenDay.mark ?? null) === attendance}
+                disabled={mark.isPending || ((chosenDay.mark ?? null) === attendance && chosenDay.badges.includes(prearrangedBadge) === prearranged)}
                 onClick={() => {
                   const now = isoDay(new Date());
-                  mark.mutate({ courseName, today: now, day: chosenDay.day, pastDay: chosenDay.day !== now, studentId: chosenStudent.id, attendance });
+                  mark.mutate({ courseName, today: now, day: chosenDay.day, pastDay: chosenDay.day !== now, studentId: chosenStudent.id, attendance, prearranged });
                 }}
               >
                 {label}

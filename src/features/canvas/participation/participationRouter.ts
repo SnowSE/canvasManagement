@@ -36,9 +36,11 @@ export const participationRouter = router({
         pastDay: z.boolean(),
         studentId: z.string().regex(/^\d+$/),
         attendance: z.enum(attendanceStatuses).nullable(),
+        // absent, with the badge that says the absence was arranged beforehand
+        prearranged: z.boolean(),
       }),
     )
-    .mutation(async ({ input: { courseName, today, day, pastDay, studentId, attendance } }) => {
+    .mutation(async ({ input: { courseName, today, day, pastDay, studentId, attendance, prearranged } }) => {
       // the browser's today can trail the server's by its time zone, never by more than a day
       const yesterday = new Date();
       yesterday.setDate(yesterday.getDate() - 1);
@@ -46,6 +48,6 @@ export const participationRouter = router({
       const { canvasId, days } = await classDaysSoFar(courseName, today);
       const refused = markRefusal(days, today, day, pastDay);
       if (refused) throw new Error(refused);
-      return markDay(canvasId, { studentId, day, attendance });
+      return markDay({ canvasCourseId: canvasId, studentId, day, attendance, prearranged });
     }),
 });

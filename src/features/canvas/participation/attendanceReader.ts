@@ -95,14 +95,16 @@ export function createAttendanceReader({ launchUrl, open, read, badges, mark }: 
   // a course's changes go one at a time: each reads the mark it changes first, and two
   // at once for an unmarked student would both find no mark and both make one
   const marking = new Map<number, Promise<unknown>>();
-  function markDay(canvasCourseId: number, change: Marking): Promise<DayAttendance> {
-    const turn = (marking.get(canvasCourseId) ?? Promise.resolve()).catch(() => undefined).then(() => markNow(canvasCourseId, change));
+  function markDay(change: Marking): Promise<DayAttendance> {
+    const { canvasCourseId } = change;
+    const turn = (marking.get(canvasCourseId) ?? Promise.resolve()).catch(() => undefined).then(() => markNow(change));
     marking.set(canvasCourseId, turn);
     return turn;
   }
 
   /** Changes a mark, once, and gives back the day as Roll Call then has it. */
-  async function markNow(canvasCourseId: number, marking: Marking): Promise<DayAttendance> {
+  async function markNow(marking: Marking): Promise<DayAttendance> {
+    const { canvasCourseId } = marking;
     const asked = sessionFor(canvasCourseId);
     const session = await asked;
     if (!session) throw new Error("This course has no Roll Call to mark");

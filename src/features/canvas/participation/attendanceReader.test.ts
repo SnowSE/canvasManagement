@@ -94,20 +94,20 @@ describe("the attendance reader", () => {
 });
 
 describe("marking a day", () => {
-  const marking: Marking = { studentId: "100201", day: "2026-09-02", attendance: "present" };
+  const marking: Marking = { canvasCourseId: 7001, studentId: "100201", day: "2026-09-02", attendance: "present", prearranged: false };
   it("changes the mark once and gives back the day as Roll Call then has it", async () => {
     const p = ports();
-    expect(await createAttendanceReader(p).markDay(7001, marking)).toEqual({ day: "2026-09-02", marks: { "100201": "present" } });
+    expect(await createAttendanceReader(p).markDay(marking)).toEqual({ day: "2026-09-02", marks: { "100201": "present" } });
     expect(p.mark.mock.calls).toEqual([[session, marking]]);
   });
   it("does not send a refused change again, and signs in afresh for the next one", async () => {
     const p = ports();
     p.mark.mockRejectedValueOnce(new Error("Roll Call refused the change (401)"));
     const reader = createAttendanceReader(p);
-    await expect(reader.markDay(7001, marking)).rejects.toThrow("refused the change");
+    await expect(reader.markDay(marking)).rejects.toThrow("refused the change");
     expect(p.mark).toHaveBeenCalledTimes(1);
     expect(p.read).not.toHaveBeenCalled();
-    await reader.markDay(7001, marking);
+    await reader.markDay(marking);
     expect(p.open).toHaveBeenCalledTimes(2);
   });
   it("changes a course's marks one at a time, however many are asked for at once", async () => {
@@ -120,14 +120,14 @@ describe("marking a day", () => {
       changing--;
     });
     const reader = createAttendanceReader(p);
-    await Promise.all([reader.markDay(7001, marking), reader.markDay(7001, { ...marking, attendance: "late" }), reader.markDay(7001, { ...marking, studentId: "100202" })]);
+    await Promise.all([reader.markDay(marking), reader.markDay({ ...marking, attendance: "late" }), reader.markDay({ ...marking, studentId: "100202" })]);
     expect(p.mark).toHaveBeenCalledTimes(3);
     expect(most).toBe(1);
   });
   it("marks nothing in a course without Roll Call", async () => {
     const p = ports();
     p.launchUrl.mockResolvedValue(undefined);
-    await expect(createAttendanceReader(p).markDay(7001, marking)).rejects.toThrow("no Roll Call");
+    await expect(createAttendanceReader(p).markDay(marking)).rejects.toThrow("no Roll Call");
     expect(p.mark).not.toHaveBeenCalled();
   });
 });
