@@ -44,7 +44,7 @@ const right = 26;
 const path = (marks: { x: number; y: number }[]) => marks.map(({ x, y }) => `${x},${y}`).join(" ");
 
 /** The class's line over every student's, all running averages; the picked student's line stands out, with its late and absent days marked. */
-function AttendanceChart({ line, students, picked }: { line: AttendancePoint[]; students: StudentLine[]; picked?: StudentLine }) {
+function AttendanceChart({ line, students, picked, onPoint, onPick }: { line: AttendancePoint[]; students: StudentLine[]; picked?: StudentLine; onPoint: (id?: string) => void; onPick: (id: string) => void }) {
   const step = line.length > 1 ? width / (line.length - 1) : 0;
   const classMarks = plotted(line, width, height);
   return (
@@ -68,6 +68,21 @@ function AttendanceChart({ line, students, picked }: { line: AttendancePoint[]; 
         <polyline key={student.id} points={path(plotted(student.days, width, height))} fill="none" strokeWidth={1} strokeLinejoin="round" stroke="currentColor" strokeOpacity={picked ? 0.2 : 0.45} />
       ))}
       <polyline points={path(classMarks)} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-sky-400" strokeOpacity={picked ? 0.45 : 1} />
+      {/* each student's line again, wide and unseen, for the pointer: pointing at a line picks the student, in the table too */}
+      {students.map((student) => (
+        <polyline
+          key={student.id}
+          points={path(plotted(student.days, width, height))}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={9}
+          pointerEvents="stroke"
+          className="cursor-pointer"
+          onMouseEnter={() => onPoint(student.id)}
+          onMouseLeave={() => onPoint(undefined)}
+          onClick={() => onPick(student.id)}
+        />
+      ))}
       {!picked &&
         classMarks.map(({ point, x, y }) => (
           <g key={point.day}>
@@ -113,14 +128,15 @@ type TableProps = {
 
 function AttendanceTable({ students, name, pickedId, onPoint, onPick, editable, chosen, onChoose }: TableProps) {
   const days = students[0]?.days ?? [];
-  const sticky = "sticky left-0 bg-slate-900";
+  // the name stays put while the days scroll under it, so it carries its own background: the row's, when the row is lit
+  const sticky = (lit: boolean) => `sticky left-0 ${lit ? "bg-slate-800 text-slate-100" : "bg-slate-900 text-slate-300"}`;
   const cell = "border-0! py-0.5!";
   return (
     // the app's tables (globals.css) scroll sideways themselves, and are roomier and ruled: undone here, cell by cell
     <table className="border-0! text-xs whitespace-nowrap" onMouseLeave={() => onPoint(undefined)}>
         <thead className="text-xs!">
           <tr className="text-slate-500">
-            <th className={`${sticky} ${cell} px-2! text-left font-normal`}>Student</th>
+            <th className={`${sticky(false)} ${cell} px-2! text-left font-normal text-slate-500!`}>Student</th>
             {(["late", "absent", "arranged"] as const).map((kind) => (
               <th key={kind} className={`${cell} px-1! font-normal ${kinds[kind].text}`} title={`Days ${kinds[kind].label}`}>
                 {kinds[kind].letter}
@@ -135,9 +151,12 @@ function AttendanceTable({ students, name, pickedId, onPoint, onPick, editable, 
           </tr>
         </thead>
         <tbody>
-          {students.map((student, i) => (
-            <tr key={student.id} className={`cursor-pointer ${student.id === pickedId ? "bg-slate-800" : ""}`} onMouseEnter={() => onPoint(student.id)} onClick={() => onPick(student.id)}>
-              <td className={`${sticky} ${cell} max-w-48 truncate px-2! text-slate-300`}>{name(student, i)}</td>
+          {students.map((student, i) => {
+            // lit: the student pointed at or picked for the chart, or the one whose mark is being changed
+            const lit = student.id === pickedId || student.id === chosen?.studentId;
+            return (
+            <tr key={student.id} className={`cursor-pointer ${lit ? "bg-slate-800" : ""}`} onMouseEnter={() => onPoint(student.id)} onClick={() => onPick(student.id)}>
+              <td className={`${sticky(lit)} ${cell} max-w-48 truncate px-2!`}>{name(student, i)}</td>
               <td className={`${cell} px-1! text-center text-slate-400`}>{student.late}</td>
               <td className={`${cell} px-1! text-center text-slate-400`}>{student.absent - student.arranged}</td>
               <td className={`${cell} px-1! text-center text-slate-400`}>{student.arranged}</td>
@@ -164,7 +183,8 @@ function AttendanceTable({ students, name, pickedId, onPoint, onPick, editable, 
                 );
               })}
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
   );
@@ -188,12 +208,18 @@ function Attendance({ courseName, today, days }: { courseName: string; today: st
   const [editing, setEditing] = useState(false);
   const [pastUnlocked, setPastUnlocked] = useState(false);
   const [chosen, setChosen] = useState<Cell>();
+  // taking a day's attendance down the column: a saved mark moves on to the next student
+  const [movesOn, setMovesOn] = useState(true);
   // today by the clock now, not as it was when the window opened: left open overnight, yesterday is a past day
   const editable = (day: string) => editing && (day === isoDay(new Date()) || pastUnlocked);
   const attendanceKey = trpc.participation.attendance.queryKey({ courseName, today });
   const mark = useMutation(
     trpc.participation.mark.mutationOptions({
-      onSuccess: (day) => queryClient.setQueryData(attendanceKey, (was) => was && { ...was, days: was.days.map((d) => (d.day === day.day ? day : d)) }),
+      onSuccess: (day, sent) => {
+        queryClient.setQueryData(attendanceKey, (was) => was && { ...was, days: was.days.map((d) => (d.day === day.day ? day : d)) });
+        const next = students[students.findIndex((s) => s.id === sent.studentId) + 1];
+        if (movesOn && next) setChosen({ studentId: next.id, day: sent.day });
+      },
       // the change may or may not have reached Roll Call: read again what it has
       onError: () => queryClient.invalidateQueries({ queryKey: attendanceKey }),
     }),
@@ -210,6 +236,7 @@ function Attendance({ courseName, today, days }: { courseName: string; today: st
   const daily = attendanceLine(days);
   const marked = daily.filter((point) => point.rate !== undefined).length;
   const pickedId = pointed ?? kept;
+  const keep = (id: string) => setKept((was) => (was === id ? undefined : id));
   const nameOf = (student: StudentLine, i: number) => (named ? (sortableNames.get(student.id) ?? "Not on the roster") : `Student ${i + 1}`);
   const chosenStudent = students.find((s) => s.id === chosen?.studentId);
   const chosenDay = chosenStudent?.days.find((d) => d.day === chosen?.day);
@@ -225,7 +252,7 @@ function Attendance({ courseName, today, days }: { courseName: string; today: st
           <input type="checkbox" checked={named} onChange={(e) => setNamed(e.target.checked)} /> Names
         </label>
       </div>
-      <AttendanceChart line={smoothed(daily, span)} students={students} picked={students.find((s) => s.id === pickedId)} />
+      <AttendanceChart line={smoothed(daily, span)} students={students} picked={students.find((s) => s.id === pickedId)} onPoint={setPointed} onPick={keep} />
       <p className="text-slate-500">
         The class in blue, each student in grey. Attendance taken on {marked} of {daily.length} class days so far. Late counts as here; days with no attendance taken are left out.
       </p>
@@ -243,7 +270,7 @@ function Attendance({ courseName, today, days }: { courseName: string; today: st
           name={nameOf}
           pickedId={pickedId}
           onPoint={setPointed}
-          onPick={(id) => setKept((was) => (was === id ? undefined : id))}
+          onPick={keep}
           editable={editable}
           chosen={chosen}
           onChoose={(cell) => {
@@ -264,6 +291,11 @@ function Attendance({ courseName, today, days }: { courseName: string; today: st
             />
             Change attendance
           </label>
+          {editing && (
+            <label className="flex items-center gap-1">
+              <input type="checkbox" checked={movesOn} onChange={(e) => setMovesOn(e.target.checked)} /> Go to the next student after each mark
+            </label>
+          )}
           {editing && (
             <label className="flex items-center gap-1">
               <input
