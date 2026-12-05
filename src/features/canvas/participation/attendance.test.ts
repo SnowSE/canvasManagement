@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { attendanceLine, DayAttendance, isoDay, plotted, smoothed, studentLines } from "./attendance";
+import { attendanceLine, DayAttendance, isoDay, markRefusal, plotted, smoothed, studentLines } from "./attendance";
 
 describe("attendanceLine", () => {
   it("is the share of marked students who came, a late one among them", () => {
@@ -60,5 +60,23 @@ describe("smoothed", () => {
   });
   it("is the days' own rates over a window of one", () => {
     expect(smoothed([point(1), point(0.5)], 1).map((p) => p.rate)).toEqual([1, 0.5]);
+  });
+});
+
+describe("markRefusal", () => {
+  const days = ["2026-09-02", "2026-09-04"];
+  it("lets today's class be marked", () => {
+    expect(markRefusal(days, "2026-09-04", "2026-09-04", false)).toBeUndefined();
+  });
+  it("refuses an earlier day unless the past is asked for by name", () => {
+    expect(markRefusal(days, "2026-09-04", "2026-09-02", false)).toContain("past day");
+    expect(markRefusal(days, "2026-09-04", "2026-09-02", true)).toBeUndefined();
+  });
+  it("refuses a day that is not a class day so far, however it is asked", () => {
+    expect(markRefusal(days, "2026-09-04", "2026-09-03", true)).toContain("not one of the course's class days");
+    expect(markRefusal(days, "2026-09-04", "2026-09-09", false)).toContain("not one of the course's class days");
+  });
+  it("refuses today asked for as a past day: the two must agree", () => {
+    expect(markRefusal(days, "2026-09-04", "2026-09-04", true)).toContain("is today");
   });
 });

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { createAttendanceReader } from "./attendanceReader";
 import { Marks } from "./attendance";
+import { Marking } from "./rollCallMarking";
 
 const session = { sectionId: "8001", cookie: "c" };
 const ports = () => ({
@@ -8,11 +9,12 @@ const ports = () => ({
   open: vi.fn(async () => session),
   read: vi.fn(async (_s: typeof session, day: string): Promise<Marks> => (day === "2026-09-02" ? { "100201": "present" } : {})),
   badges: vi.fn(async (_s: typeof session, _course: number, student: string, _day: string): Promise<string[]> => (student === "100202" ? ["ABSENT - PREARRANGED"] : [])),
+  mark: vi.fn(async (_s: typeof session, _marking: Marking): Promise<void> => {}),
 });
 
 describe("the attendance reader", () => {
   it("reads each day's marks, in the days' order", async () => {
-    const reader = createAttendanceReader(ports());
+    const reader = createAttendanceReader(ports()).courseAttendance;
     expect(await reader(7001, ["2026-09-02", "2026-09-04"])).toEqual({
       rollCall: true,
       days: [{ day: "2026-09-02", marks: { "100201": "present" } }, { day: "2026-09-04", marks: {} }],
@@ -21,7 +23,7 @@ describe("the attendance reader", () => {
   it("asks for badges only where a student was absent or late, and keeps the ones given", async () => {
     const p = ports();
     p.read.mockResolvedValue({ "100201": "present", "100202": "absent", "100203": "late" });
-    expect((await createAttendanceReader(p)(7001, ["2026-09-02"])).days[0].badges).toEqual({ "100202": ["ABSENT - PREARRANGED"] });
+    expect((await createAttendanceReader(p).courseAttendance(7001, ["2026-09-02"])).days[0].badges).toEqual({ "100202": ["ABSENT - PREARRANGED"] });
     expect(p.badges.mock.calls.map(([, course, student, day]) => [course, student, day])).toEqual([[7001, "100202", "2026-09-02"], [7001, "100203", "2026-09-02"]]);
   });
   it("asks Roll Call no more than three questions at once, marks and badges together", async () => {
@@ -37,13 +39,13 @@ describe("the attendance reader", () => {
     p.read.mockImplementation(() => slowly<Marks>({ "100201": "absent", "100202": "absent", "100203": "late", "100204": "absent" }));
     p.badges.mockImplementation(() => slowly<string[]>([]));
     const days = ["2026-09-02", "2026-09-04", "2026-09-09", "2026-09-11", "2026-09-14"];
-    expect((await createAttendanceReader(p)(7001, days)).days.map((d) => d.day)).toEqual(days);
+    expect((await createAttendanceReader(p).courseAttendance(7001, days)).days.map((d) => d.day)).toEqual(days);
     expect(p.badges).toHaveBeenCalledTimes(20);
     expect(most).toBe(3);
   });
   it("signs in once for a course, however many ask at once", async () => {
     const p = ports();
-    const reader = createAttendanceReader(p);
+    const reader = createAttendanceReader(p).courseAttendance;
     await Promise.all([reader(7001, ["2026-09-02"]), reader(7001, ["2026-09-04"])]);
     await reader(7001, ["2026-09-02"]);
     expect(p.open).toHaveBeenCalledTimes(1);
@@ -51,13 +53,13 @@ describe("the attendance reader", () => {
   it("opens nothing for a course that does not use Roll Call", async () => {
     const p = ports();
     p.launchUrl.mockResolvedValue(undefined);
-    expect(await createAttendanceReader(p)(7001, ["2026-09-02"])).toEqual({ rollCall: false, days: [] });
+    expect(await createAttendanceReader(p).courseAttendance(7001, ["2026-09-02"])).toEqual({ rollCall: false, days: [] });
     expect(p.open).not.toHaveBeenCalled();
   });
   it("signs in again once when the session has ended, then gives up", async () => {
     const p = ports();
     p.read.mockRejectedValueOnce(new Error("Roll Call session ended (302)"));
-    const reader = createAttendanceReader(p);
+    const reader = createAttendanceReader(p).courseAttendance;
     expect((await reader(7001, ["2026-09-02"])).days[0].marks).toEqual({ "100201": "present" });
     expect(p.open).toHaveBeenCalledTimes(2);
     p.read.mockRejectedValue(new Error("Roll Call session ended (302)"));
@@ -73,20 +75,59 @@ describe("the attendance reader", () => {
       if (failing.delete(day)) throw new Error("Roll Call session ended (302)");
       return {};
     });
-    expect((await createAttendanceReader(p)(7001, days)).days).toHaveLength(4);
+    expect((await createAttendanceReader(p).courseAttendance(7001, days)).days).toHaveLength(4);
     expect(p.open).toHaveBeenCalledTimes(2);
     // and when the new session is refused too, that is the end of it
     const q = ports();
     q.read.mockRejectedValue(new Error("Roll Call session ended (429)"));
-    await expect(createAttendanceReader(q)(7001, days)).rejects.toThrow("session ended");
+    await expect(createAttendanceReader(q).courseAttendance(7001, days)).rejects.toThrow("session ended");
     expect(q.open).toHaveBeenCalledTimes(2);
   });
   it("tries a failed sign-in again only when next asked", async () => {
     const p = ports();
     p.open.mockRejectedValueOnce(new Error("Roll Call sign-in stopped at sso.example.edu/x"));
-    const reader = createAttendanceReader(p);
+    const reader = createAttendanceReader(p).courseAttendance;
     await expect(reader(7001, ["2026-09-02"])).rejects.toThrow("stopped");
     expect(p.open).toHaveBeenCalledTimes(1);
     expect((await reader(7001, ["2026-09-02"])).rollCall).toBe(true);
+  });
+});
+
+describe("marking a day", () => {
+  const marking: Marking = { studentId: "100201", day: "2026-09-02", attendance: "present" };
+  it("changes the mark once and gives back the day as Roll Call then has it", async () => {
+    const p = ports();
+    expect(await createAttendanceReader(p).markDay(7001, marking)).toEqual({ day: "2026-09-02", marks: { "100201": "present" } });
+    expect(p.mark.mock.calls).toEqual([[session, marking]]);
+  });
+  it("does not send a refused change again, and signs in afresh for the next one", async () => {
+    const p = ports();
+    p.mark.mockRejectedValueOnce(new Error("Roll Call refused the change (401)"));
+    const reader = createAttendanceReader(p);
+    await expect(reader.markDay(7001, marking)).rejects.toThrow("refused the change");
+    expect(p.mark).toHaveBeenCalledTimes(1);
+    expect(p.read).not.toHaveBeenCalled();
+    await reader.markDay(7001, marking);
+    expect(p.open).toHaveBeenCalledTimes(2);
+  });
+  it("changes a course's marks one at a time, however many are asked for at once", async () => {
+    const p = ports();
+    let changing = 0;
+    let most = 0;
+    p.mark.mockImplementation(async () => {
+      most = Math.max(most, ++changing);
+      await new Promise((later) => setTimeout(later, 1));
+      changing--;
+    });
+    const reader = createAttendanceReader(p);
+    await Promise.all([reader.markDay(7001, marking), reader.markDay(7001, { ...marking, attendance: "late" }), reader.markDay(7001, { ...marking, studentId: "100202" })]);
+    expect(p.mark).toHaveBeenCalledTimes(3);
+    expect(most).toBe(1);
+  });
+  it("marks nothing in a course without Roll Call", async () => {
+    const p = ports();
+    p.launchUrl.mockResolvedValue(undefined);
+    await expect(createAttendanceReader(p).markDay(7001, marking)).rejects.toThrow("no Roll Call");
+    expect(p.mark).not.toHaveBeenCalled();
   });
 });

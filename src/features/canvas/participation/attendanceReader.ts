@@ -1,11 +1,12 @@
 // A course's attendance from Roll Call, for the server. Nothing is written
-// anywhere: the only thing kept, in memory, is each course's Roll Call
+// to disk: the only thing kept, in memory, is each course's Roll Call
 // session, so that asking again does not sign in again.
 import { axiosClient } from "@/services/axiosUtils";
 import { canvasApi } from "../services/canvasServiceUtils";
 import { canvasAssignmentService } from "../services/canvasAssignmentService";
 import { DayAttendance, Marks } from "./attendance";
 import { openRollCall, readBadges, readMarks, rollCallHost, RollCallSession } from "./rollCall";
+import { markAttendance, Marking } from "./rollCallMarking";
 
 export type CourseAttendance = { rollCall: boolean; days: DayAttendance[] };
 
@@ -16,6 +17,8 @@ type Ports = {
   read: (session: RollCallSession, day: string) => Promise<Marks>;
   /** The badges a student was given on a day. */
   badges: (session: RollCallSession, canvasCourseId: number, studentId: string, day: string) => Promise<string[]>;
+  /** Changes one student's mark for one day. */
+  mark: (session: RollCallSession, marking: Marking) => Promise<void>;
 };
 
 // Roll Call is asked a few questions at a time, as its own page would ask
@@ -39,7 +42,7 @@ function limit(max: number) {
   };
 }
 
-export function createAttendanceReader({ launchUrl, open, read, badges }: Ports) {
+export function createAttendanceReader({ launchUrl, open, read, badges, mark }: Ports) {
   const sessions = new Map<number, Promise<RollCallSession | undefined>>();
 
   const forget = (canvasCourseId: number, session: Promise<unknown>) => {
@@ -55,7 +58,7 @@ export function createAttendanceReader({ launchUrl, open, read, badges }: Ports)
     return session;
   }
 
-  return async function courseAttendance(canvasCourseId: number, days: string[]): Promise<CourseAttendance> {
+  async function courseAttendance(canvasCourseId: number, days: string[]): Promise<CourseAttendance> {
     let asked = sessionFor(canvasCourseId);
     if (!(await asked)) return { rollCall: false, days: [] };
     let renewed = false;
@@ -87,7 +90,33 @@ export function createAttendanceReader({ launchUrl, open, read, badges }: Ports)
       return withBadges.length ? { day, marks, badges: Object.fromEntries(withBadges) } : { day, marks };
     };
     return { rollCall: true, days: await Promise.all(days.map(marksOn)) };
-  };
+  }
+
+  // a course's changes go one at a time: each reads the mark it changes first, and two
+  // at once for an unmarked student would both find no mark and both make one
+  const marking = new Map<number, Promise<unknown>>();
+  function markDay(canvasCourseId: number, change: Marking): Promise<DayAttendance> {
+    const turn = (marking.get(canvasCourseId) ?? Promise.resolve()).catch(() => undefined).then(() => markNow(canvasCourseId, change));
+    marking.set(canvasCourseId, turn);
+    return turn;
+  }
+
+  /** Changes a mark, once, and gives back the day as Roll Call then has it. */
+  async function markNow(canvasCourseId: number, marking: Marking): Promise<DayAttendance> {
+    const asked = sessionFor(canvasCourseId);
+    const session = await asked;
+    if (!session) throw new Error("This course has no Roll Call to mark");
+    try {
+      await mark(session, marking);
+    } catch (error) {
+      // never sent again from here; a session that may have ended is not kept for the next try
+      forget(canvasCourseId, asked);
+      throw error;
+    }
+    return (await courseAttendance(canvasCourseId, [marking.day])).days[0];
+  }
+
+  return { courseAttendance, markDay };
 }
 
 const hostOf = (url: string | undefined) => (url && URL.canParse(url) ? new URL(url).host : undefined);
@@ -105,4 +134,4 @@ async function rollCallLaunchUrl(canvasCourseId: number) {
   return data.url;
 }
 
-export const courseAttendance = createAttendanceReader({ launchUrl: rollCallLaunchUrl, open: openRollCall, read: readMarks, badges: readBadges });
+export const { courseAttendance, markDay } = createAttendanceReader({ launchUrl: rollCallLaunchUrl, open: openRollCall, read: readMarks, badges: readBadges, mark: markAttendance });

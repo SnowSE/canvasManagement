@@ -2,7 +2,7 @@
 // documented API: the server signs in as the Canvas page would (an LTI
 // launch, then Roll Call's own Canvas login) and asks for a day's marks as
 // Roll Call's page does. Reading only: the launch is the one POST, and no
-// function here can change a mark. Every address is checked before anything
+// function here can change a mark (that is rollCallMarking, kept apart). Every address is checked before anything
 // is sent to it; errors name a host and path, never a query (the launch
 // address carries a session token) or a body (Roll Call's carry names).
 import { request } from "node:https";
@@ -10,11 +10,11 @@ import { baseCanvasUrl } from "@/services/urlUtils";
 import { AttendanceStatus, attendanceStatuses, Marks } from "./attendance";
 
 const canvasHost = new URL(baseCanvasUrl).host;
-const rollCallOrigin = "https://rollcall.instructure.com";
+export const rollCallOrigin = "https://rollcall.instructure.com";
 export const rollCallHost = new URL(rollCallOrigin).host;
 const launchAction = `${rollCallOrigin}/launch`;
 
-type Asked = { method?: "GET" | "POST"; headers?: Record<string, string>; body?: string };
+export type Asked = { method?: "GET" | "POST" | "PUT" | "DELETE"; headers?: Record<string, string>; body?: string };
 /** One request, redirects not followed. */
 export type Send = (url: string, asked: Asked) => Promise<Response>;
 
@@ -23,7 +23,7 @@ export type Send = (url: string, asked: Asked) => Promise<Response>;
 // its own (sec-fetch-mode: cors among them), the likely reason. This sends
 // what it is given and the app's name (with no User-Agent at all Canvas
 // refuses the first request), nothing more.
-const plainly: Send = (url, { method = "GET", headers, body }) =>
+export const plainly: Send = (url, { method = "GET", headers, body }) =>
   new Promise((resolve, reject) => {
     const failed = () => reject(new Error(`no answer from ${new URL(url).host}`));
     const sent = request(url, { method, headers: { "user-agent": "canvasManagement", ...headers } }, (answer) => {
@@ -46,8 +46,8 @@ const plainly: Send = (url, { method = "GET", headers, body }) =>
     sent.end(body);
   });
 
-/** A signed-in Roll Call: its cookie, and the section it opened on. */
-export type RollCallSession = { sectionId: string; cookie: string };
+/** A signed-in Roll Call: its cookie, the section it opened on, and its page's token, which Roll Call asks for with any change (see rollCallMarking). */
+export type RollCallSession = { sectionId: string; cookie: string; csrfToken?: string };
 
 const stopped = (url: URL, status?: number) =>
   new Error(`Roll Call sign-in stopped at ${url.host}${url.pathname}${status ? ` (${status})` : ""}`);
@@ -114,20 +114,27 @@ export async function openRollCall(launchUrl: string, send: Send = plainly): Pro
   });
   const sectionId = landed.url.host === rollCallHost && landed.response.status === 200 && /^\/sections\/(\d+)$/.exec(landed.url.pathname)?.[1];
   if (!sectionId) throw stopped(landed.url, landed.response.status);
-  return { sectionId, cookie: jar.of(rollCallHost) };
+  const csrf = /<meta[^>]*name="csrf-token"[^>]*>/.exec(await landed.response.text())?.[0];
+  return { sectionId, cookie: jar.of(rollCallHost), csrfToken: csrf && attribute(csrf, "content") };
 }
 
-const isStatus = (value: unknown): value is AttendanceStatus => attendanceStatuses.includes(value as AttendanceStatus);
+export const isStatus = (value: unknown): value is AttendanceStatus => attendanceStatuses.includes(value as AttendanceStatus);
 
-/** A class day's marks in the session's section. Throws when the session has ended. */
-export async function readMarks(session: RollCallSession, day: string, send: Send = plainly): Promise<Marks> {
-  if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error("not a day");
+export const isDay = (day: string) => /^\d{4}-\d\d-\d\d$/.test(day);
+
+/** A class day as Roll Call lists it, a row for each student in the session's section (names and all: not to leave the server). Throws when the session has ended. */
+export async function readDay(session: RollCallSession, day: string, send: Send = plainly): Promise<Record<string, unknown>[]> {
+  if (!isDay(day)) throw new Error("not a day");
   const url = `${rollCallOrigin}/statuses?section_id=${session.sectionId}&class_date=${day}`;
   const response = await send(url, { headers: { accept: "application/json", cookie: session.cookie } });
   if (response.status !== 200) throw new Error(`Roll Call session ended (${response.status})`);
-  const rows = (await response.json()) as { student_id?: unknown; attendance?: unknown }[];
+  return (await response.json()) as Record<string, unknown>[];
+}
+
+/** A class day's marks in the session's section. Throws when the session has ended. */
+export async function readMarks(session: RollCallSession, day: string, send: Send = plainly): Promise<Marks> {
   const marks: Marks = {};
-  for (const row of rows) if (isStatus(row.attendance) && row.student_id != null) marks[String(row.student_id)] = row.attendance;
+  for (const row of await readDay(session, day, send)) if (isStatus(row.attendance) && row.student_id != null) marks[String(row.student_id)] = row.attendance;
   return marks;
 }
 

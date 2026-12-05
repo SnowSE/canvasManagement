@@ -67,3 +67,15 @@ export function studentLines(days: DayAttendance[], window: number): StudentLine
     return { id, days: line, present: count("present"), late: count("late"), absent: count("absent"), arranged: line.filter(arranged).length };
   });
 }
+
+/**
+ * Why a mark for `day` may not be changed, if it may not: only the course's
+ * class days so far can be marked, and one before today only when the past
+ * is asked for by name (so that a slip cannot rewrite an earlier day).
+ */
+export function markRefusal(classDaysSoFar: string[], today: string, day: string, pastDay: boolean): string | undefined {
+  if (!classDaysSoFar.includes(day)) return `${day} is not one of the course's class days so far`;
+  if (day !== today && !pastDay) return `${day} is a past day: unlock past days to change it`;
+  if (day === today && pastDay) return `${day} is today, not a past day`;
+  return undefined;
+}

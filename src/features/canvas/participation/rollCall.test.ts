@@ -30,14 +30,14 @@ const launch = (over: Record<string, () => Response> = {}) =>
     [`GET ${rollCall}/`]: () => redirect(`${canvas}/login/oauth2/auth?client_id=1`),
     [`GET ${canvas}/login/oauth2/auth?client_id=1`]: () => redirect(`${rollCall}/canvas_oauth?code=x`),
     [`GET ${rollCall}/canvas_oauth?code=x`]: () => redirect(`${rollCall}/sections/8001`, "_instructure-rollcall_session=r2; path=/"),
-    [`GET ${rollCall}/sections/8001`]: () => page(),
+    [`GET ${rollCall}/sections/8001`]: () => page('<meta name="csrf-param" content="authenticity_token" /><meta name="csrf-token" content="tok&amp;1" />'),
     ...over,
   });
 
 describe("openRollCall", () => {
   it("signs in through Canvas and keeps Roll Call's session only", async () => {
     const { calls, send } = launch();
-    expect(await openRollCall(launchUrl, send)).toEqual({ sectionId: "8001", cookie: "_instructure-rollcall_session=r2" });
+    expect(await openRollCall(launchUrl, send)).toEqual({ sectionId: "8001", cookie: "_instructure-rollcall_session=r2", csrfToken: "tok&1" });
     // the form goes as Canvas signed it
     expect(calls[1].body).toBe("lis_person_name_full=Tom+%26+%22Jo%22&oauth_nonce=n1");
     // one POST, the launch; everything else reads

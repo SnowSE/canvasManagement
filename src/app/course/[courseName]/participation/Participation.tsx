@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { Spinner } from "@/components/Spinner";
 import { ReloadIcon } from "@/components/icons/ActionIcons";
@@ -97,7 +97,20 @@ function AttendanceChart({ line, students, picked }: { line: AttendancePoint[]; 
 }
 
 /** Every student's every class day, a letter a cell; pointing at a row (or clicking, to keep it) picks the student in the chart. */
-function AttendanceTable({ students, name, pickedId, onPoint, onPick }: { students: StudentLine[]; name: (student: StudentLine, i: number) => string; pickedId?: string; onPoint: (id?: string) => void; onPick: (id: string) => void }) {
+type Cell = { studentId: string; day: string };
+type TableProps = {
+  students: StudentLine[];
+  name: (student: StudentLine, i: number) => string;
+  pickedId?: string;
+  onPoint: (id?: string) => void;
+  onPick: (id: string) => void;
+  /** The days whose marks can be changed just now (none unless editing is on), the cell chosen for changing, and choosing one. */
+  editable: (day: string) => boolean;
+  chosen?: Cell;
+  onChoose: (cell: Cell) => void;
+};
+
+function AttendanceTable({ students, name, pickedId, onPoint, onPick, editable, chosen, onChoose }: TableProps) {
   const days = students[0]?.days ?? [];
   const sticky = "sticky left-0 bg-slate-900";
   const cell = "border-0! py-0.5!";
@@ -113,7 +126,7 @@ function AttendanceTable({ students, name, pickedId, onPoint, onPick }: { studen
               </th>
             ))}
             {days.map(({ day }, i) => (
-              <th key={day} className={`${cell} w-5 min-w-5 px-0! text-center align-bottom font-normal`} title={dayName(day)}>
+              <th key={day} className={`${cell} w-5 min-w-5 px-0! text-center align-bottom font-normal ${editable(day) ? "bg-slate-800 text-slate-200" : ""}`} title={dayName(day)}>
                 {startsMonth(days, i) && <div className="text-left">{monthName(day)}</div>}
                 {dateOf(day).getDate()}
               </th>
@@ -127,11 +140,28 @@ function AttendanceTable({ students, name, pickedId, onPoint, onPick }: { studen
               <td className={`${cell} px-1! text-center text-slate-400`}>{student.late}</td>
               <td className={`${cell} px-1! text-center text-slate-400`}>{student.absent - student.arranged}</td>
               <td className={`${cell} px-1! text-center text-slate-400`}>{student.arranged}</td>
-              {student.days.map((day) => (
-                <td key={day.day} className={`${cell} px-0! text-center ${kindOf(day)?.text ?? ""}`} title={dayNote(day)}>
-                  {kindOf(day)?.letter}
-                </td>
-              ))}
+              {student.days.map((day) => {
+                const isChosen = chosen?.studentId === student.id && chosen.day === day.day;
+                const canChange = editable(day.day);
+                return (
+                  <td
+                    key={day.day}
+                    className={`${cell} px-0! text-center ${kindOf(day)?.text ?? ""} ${canChange ? "bg-slate-800 hover:outline hover:outline-sky-400" : ""} ${isChosen ? "outline outline-2 outline-sky-400" : ""}`}
+                    title={dayNote(day)}
+                    onClick={
+                      canChange
+                        ? (e) => {
+                            // the cell, not the row: choosing a mark to change does not pick the student
+                            e.stopPropagation();
+                            onChoose({ studentId: student.id, day: day.day });
+                          }
+                        : undefined
+                    }
+                  >
+                    {kindOf(day)?.letter ?? (canChange ? "–" : "")}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -139,8 +169,32 @@ function AttendanceTable({ students, name, pickedId, onPoint, onPick }: { studen
   );
 }
 
-function Attendance({ courseName, days }: { courseName: string; days: DayAttendance[] }) {
+const choices = [
+  { attendance: "present", label: "Here" },
+  { attendance: "late", label: "Late" },
+  { attendance: "absent", label: "Absent" },
+  { attendance: null, label: "Not marked" },
+] as const;
+
+function Attendance({ courseName, today, days }: { courseName: string; today: string; days: DayAttendance[] }) {
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  // Changing marks: off until asked for, today's class only until past days are unlocked too,
+  // and a change is a cell chosen and then a mark chosen for it. Nothing shows as changed
+  // until Roll Call has answered with the day as it then is.
+  const [editing, setEditing] = useState(false);
+  const [pastUnlocked, setPastUnlocked] = useState(false);
+  const [chosen, setChosen] = useState<Cell>();
+  // today by the clock now, not as it was when the window opened: left open overnight, yesterday is a past day
+  const editable = (day: string) => editing && (day === isoDay(new Date()) || pastUnlocked);
+  const attendanceKey = trpc.participation.attendance.queryKey({ courseName, today });
+  const mark = useMutation(
+    trpc.participation.mark.mutationOptions({
+      onSuccess: (day) => queryClient.setQueryData(attendanceKey, (was) => was && { ...was, days: was.days.map((d) => (d.day === day.day ? day : d)) }),
+      // the change may or may not have reached Roll Call: read again what it has
+      onError: () => queryClient.invalidateQueries({ queryKey: attendanceKey }),
+    }),
+  );
   const roster = useQuery(trpc.roster.students.queryOptions(courseName, { staleTime: Infinity, retry: false }));
   const [named, setNamed] = useState(false);
   const [span, setSpan] = useState(5);
@@ -153,6 +207,9 @@ function Attendance({ courseName, days }: { courseName: string; days: DayAttenda
   const daily = attendanceLine(days);
   const marked = daily.filter((point) => point.rate !== undefined).length;
   const pickedId = pointed ?? kept;
+  const nameOf = (student: StudentLine, i: number) => (named ? (sortableNames.get(student.id) ?? "Not on the roster") : `Student ${i + 1}`);
+  const chosenStudent = students.find((s) => s.id === chosen?.studentId);
+  const chosenDay = chosenStudent?.days.find((d) => d.day === chosen?.day);
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1 text-slate-400">
@@ -180,11 +237,68 @@ function Attendance({ courseName, days }: { courseName: string; days: DayAttenda
         </div>
         <AttendanceTable
           students={students}
-          name={(student, i) => (named ? (sortableNames.get(student.id) ?? "Not on the roster") : `Student ${i + 1}`)}
+          name={nameOf}
           pickedId={pickedId}
           onPoint={setPointed}
           onPick={(id) => setKept((was) => (was === id ? undefined : id))}
+          editable={editable}
+          chosen={chosen}
+          onChoose={(cell) => {
+            mark.reset();
+            setChosen(cell);
+          }}
         />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-slate-400">
+          <label className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={editing}
+              onChange={(e) => {
+                setEditing(e.target.checked);
+                setPastUnlocked(false);
+                setChosen(undefined);
+              }}
+            />
+            Change attendance
+          </label>
+          {editing && (
+            <label className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={pastUnlocked}
+                onChange={(e) => {
+                  setPastUnlocked(e.target.checked);
+                  setChosen(undefined);
+                }}
+              />
+              Unlock past days
+            </label>
+          )}
+          {editing && <span className="text-slate-500">{days.some((d) => d.day === isoDay(new Date())) ? "Click a cell in today's column, then the mark." : "No class today: nothing can be changed unless past days are unlocked."} Changes go to Roll Call and the Canvas grade.</span>}
+        </div>
+        {chosenStudent && chosenDay && editable(chosenDay.day) && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-sky-800 px-2 py-1">
+            <span className="text-slate-200">
+              {nameOf(chosenStudent, students.indexOf(chosenStudent))} · {dayName(chosenDay.day)}
+              {chosenDay.day !== isoDay(new Date()) && <span className="text-amber-400"> (a past day)</span>}
+            </span>
+            {choices.map(({ attendance, label }) => (
+              <button
+                key={label}
+                className="px-2 py-0.5 text-sm"
+                disabled={mark.isPending || (chosenDay.mark ?? null) === attendance}
+                onClick={() => {
+                  const now = isoDay(new Date());
+                  mark.mutate({ courseName, today: now, day: chosenDay.day, pastDay: chosenDay.day !== now, studentId: chosenStudent.id, attendance });
+                }}
+              >
+                {label}
+              </button>
+            ))}
+            {mark.isPending && <span className="text-slate-500">Saving to Roll Call…</span>}
+            {mark.error && <span className="text-rose-300">Not confirmed ({mark.error.message}). The table now shows what Roll Call has.</span>}
+          </div>
+        )}
       </details>
     </>
   );
@@ -194,7 +308,9 @@ function Attendance({ courseName, days }: { courseName: string; days: DayAttenda
 export default function Participation({ courseName }: { courseName: string }) {
   const trpc = useTRPC();
   // asked for when the pane opens and when ↻ is pressed: each asking reads every class day from Roll Call
-  const { data, error, isFetching, refetch } = useQuery(trpc.participation.attendance.queryOptions({ courseName, today: isoDay(new Date()) }, { staleTime: Infinity, retry: false }));
+  // today as this window has it since it opened
+  const [today] = useState(() => isoDay(new Date()));
+  const { data, error, isFetching, refetch } = useQuery(trpc.participation.attendance.queryOptions({ courseName, today }, { staleTime: Infinity, retry: false }));
   return (
     <div className="px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
@@ -206,7 +322,7 @@ export default function Participation({ courseName }: { courseName: string }) {
       </div>
       {error && <p className="text-rose-300">{error.message}</p>}
       {data && !data.rollCall && <p className="text-slate-500">This course has no Roll Call Attendance assignment in Canvas.</p>}
-      {data?.rollCall && <Attendance courseName={courseName} days={data.days} />}
+      {data?.rollCall && <Attendance courseName={courseName} today={today} days={data.days} />}
     </div>
   );
 }
