@@ -11,9 +11,9 @@ const handler = async (request: Request) => {
     router: trpcAppRouter,
     createContext: createTrpcContext,
     onError({ error, path, input }) {
-      console.error(
-        `[tRPC ${error.code}] ${path ?? "unknown"} | input: ${JSON.stringify(input)} | ${error.message}`,
-      );
+      // a participation request names a student by Canvas id: not for the log
+      const asked = path?.startsWith("participation.") ? "(not logged)" : JSON.stringify(input);
+      console.error(`[tRPC ${error.code}] ${path ?? "unknown"} | input: ${asked} | ${error.message}`);
       // a file that is gone is not an error (see isNotFound)
       if (!path?.startsWith("errorLog.") && error.code !== "NOT_FOUND")
         logError({ source: `Server request ${path ?? ""}`, message: error.message });
