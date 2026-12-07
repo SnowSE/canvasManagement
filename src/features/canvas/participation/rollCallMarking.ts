@@ -1,0 +1,82 @@
+// Changes a mark in Roll Call: the one place the app writes to it, kept apart
+// from the reading (rollCall.ts). It does what Roll Call's own page does when
+// a teacher clicks a student: a new mark is POSTed, a changed one PUT, a
+// cleared one DELETEd, each with the page's token; the badge for an absence
+// arranged beforehand is given and taken back the same way. One student's one day at
+// a time (a mark for everyone is each student's in turn), to a fixed address, and never sent twice: when Roll Call refuses,
+// the caller is told and reads again what Roll Call has.
+// A changed mark changes the student's Roll Call Attendance grade in Canvas.
+import { AttendanceStatus, prearrangedBadge } from "./attendance";
+import { badgeName, isDay, isStatus, plainly, readAwards, readDay, rollCallOrigin, RollCallSession, Send } from "./rollCall";
+
+/**
+ * A mark for one class day: one student's, or (studentId null) every student's
+ * that Roll Call lists that day. Null attendance clears it. Prearranged: absent,
+ * with the badge that says it was arranged.
+ */
+export type Marking = { canvasCourseId: number; studentId: string | null; day: string; attendance: AttendanceStatus | null; prearranged: boolean };
+
+const refused = (response: Response) => response.status < 200 || response.status >= 300;
+
+/**
+ * Sets the mark, then gives or takes back the prearranged badge to match; for
+ * every student, one after another, stopping at the first that Roll Call
+ * refuses (the ones before it stay changed).
+ */
+export async function markAttendance(session: RollCallSession, marking: Marking, send: Send = plainly): Promise<void> {
+  const { canvasCourseId, studentId, day, attendance, prearranged } = marking;
+  if (
+    !(studentId === null || /^\d+$/.test(studentId)) ||
+    !isDay(day) ||
+    !(attendance === null || isStatus(attendance)) ||
+    !Number.isInteger(canvasCourseId) ||
+    (prearranged && attendance !== "absent")
+  )
+    throw new Error("not a mark for a student's day");
+  if (!session.csrfToken) throw new Error("Roll Call gave no token for changes");
+  // the rows as Roll Call has them now: whether there is a mark to change, and what its page would send back
+  const listed = await readDay(session, day, send);
+  const rows = studentId === null ? listed : listed.filter((row) => String(row.student_id) === studentId);
+  if (!rows.length) throw new Error(studentId === null ? "Roll Call lists no students on that day" : "Roll Call does not list that student on that day");
+  for (const row of rows) {
+    const wasAbsent = row.attendance === "absent";
+    await setMark(session, row, attendance, send);
+    // the badge goes with an absence: for everyone at once it is looked for only where there may be one to give or take back
+    if (studentId !== null || prearranged || wasAbsent) await setPrearranged(session, { canvasCourseId, studentId: String(row.student_id), day, prearranged }, send);
+  }
+}
+
+async function setMark(session: RollCallSession, row: Record<string, unknown>, attendance: AttendanceStatus | null, send: Send) {
+  if ((row.attendance ?? null) === attendance) return;
+  const id = row.id ?? undefined;
+  if (id !== undefined && !Number.isInteger(id)) throw new Error("Roll Call's mark has no usable id");
+  if (attendance === null && id === undefined) return;
+  const url = id === undefined ? `${rollCallOrigin}/statuses` : `${rollCallOrigin}/statuses/${id}`;
+  const headers = { accept: "application/json", cookie: session.cookie, "x-csrf-token": session.csrfToken! };
+  const response =
+    attendance === null
+      ? await send(url, { method: "DELETE", headers })
+      : await send(url, {
+          method: id === undefined ? "POST" : "PUT",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ status: { ...row, attendance } }),
+        });
+  if (refused(response)) throw new Error(`Roll Call refused the change (${response.status})`);
+}
+
+async function setPrearranged(session: RollCallSession, { canvasCourseId, studentId, day, prearranged }: { canvasCourseId: number; studentId: string; day: string; prearranged: boolean }, send: Send) {
+  // the badge's row for this student's day: given when it has an id
+  const award = (await readAwards(session, canvasCourseId, studentId, day, send)).find((a) => badgeName(a) === prearrangedBadge);
+  if (!award) {
+    if (prearranged) throw new Error(`Roll Call has no ${prearrangedBadge} badge to give`);
+    return;
+  }
+  const id = award.id ?? undefined;
+  if (prearranged === (id !== undefined)) return;
+  if (id !== undefined && !Number.isInteger(id)) throw new Error("Roll Call's badge has no usable id");
+  const headers = { accept: "application/json", cookie: session.cookie, "x-csrf-token": session.csrfToken! };
+  const response = prearranged
+    ? await send(`${rollCallOrigin}/awards`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ award }) })
+    : await send(`${rollCallOrigin}/awards/${id}`, { method: "DELETE", headers });
+  if (refused(response)) throw new Error(`Roll Call refused the badge change (${response.status})`);
+}

@@ -293,7 +293,7 @@ time("quiz questions one at a time");
   const noJs = await browser.newContext({ viewport: { width: 1500, height: 1000 }, javaScriptEnabled: false });
   const server = await noJs.newPage();
   await server.goto(`${base}/course/Walkthrough`, { waitUntil: "load" });
-  const offShown = await server.evaluate(() => ["Editor", "Preview", "Settings", "Compare", "Import", "Errors"].filter((l) => [...document.querySelectorAll("span,div")].some((e) => e.childElementCount === 0 && e.textContent.trim() === l)));
+  const offShown = await server.evaluate(() => ["Editor", "Preview", "Settings", "Compare", "Import", "Errors", "Participation"].filter((l) => [...document.querySelectorAll("span,div")].some((e) => e.childElementCount === 0 && e.textContent.trim() === l)));
   check("the server's page shows no pane that is off", offShown.length === 0, offShown.join(", "));
   await noJs.close();
   const { ctx, page } = await newPage();
@@ -302,6 +302,10 @@ time("quiz questions one at a time");
   await page.goto(`${base}/course/Walkthrough/settings`, { waitUntil: "load" });
   const settingsShown = await waitFor(page, async () => (await page.getByText("Default Assignment Due Time").count()) > 0);
   check("…/settings, from a row with only the editor, opens Settings", settingsShown !== undefined);
+  // the fake Canvas has no Roll Call, and the real one must not be reached from here
+  await page.goto(`${base}/course/Walkthrough?panes=m,p`, { waitUntil: "load" });
+  const noRollCall = await waitFor(page, async () => (await page.getByText("This course has no Roll Call Attendance assignment in Canvas.").count()) > 0);
+  check("the Participation pane says the course has no Roll Call, and asks Canvas nothing unknown", noRollCall !== undefined && (await canvas("__unknown")).length === 0, (await canvas("__unknown")).slice(0, 3).join("; "));
   await ctx.close();
 }
 
