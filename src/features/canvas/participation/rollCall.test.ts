@@ -86,8 +86,13 @@ describe("readMarks", () => {
       { id: 3, attendance: "something new", student_id: "100204" },
     ];
     const { calls, send } = wire({ [`GET ${url}`]: () => Response.json(rows) });
-    expect(await readMarks(session, "2026-09-02", send)).toEqual({ "100201": "present", "100202": "late" });
+    // a mark this app does not know is neither a mark nor "not marked"
+    expect(await readMarks(session, "2026-09-02", send)).toEqual({ marks: { "100201": "present", "100202": "late" }, unmarked: ["100203"] });
     expect(calls).toEqual([{ url, method: "GET", cookie: session.cookie, body: undefined }]);
+  });
+  it("says the session is over, with none of the page's text, when a page comes back where the marks were expected", async () => {
+    const { send } = wire({ [`GET ${url}`]: () => new Response("<!DOCTYPE html><title>Sign in, Priya</title>", { status: 200 }) });
+    await expect(readMarks(session, "2026-09-02", send)).rejects.toThrow(/^Roll Call session ended \(no rows\)$/);
   });
   it("says the session is over when Roll Call answers with anything but the marks", async () => {
     const { send } = wire({ [`GET ${url}`]: () => redirect(`${canvas}/login`) });

@@ -122,20 +122,32 @@ export const isStatus = (value: unknown): value is AttendanceStatus => attendanc
 
 export const isDay = (day: string) => /^\d{4}-\d\d-\d\d$/.test(day);
 
+/** Roll Call's rows; a page where rows were expected (its sign-in, say) is a session over, and none of its text goes into the error. */
+const rowsOf = async (response: Response) => {
+  const rows: unknown = await response.json().catch(() => undefined);
+  if (!Array.isArray(rows)) throw new Error("Roll Call session ended (no rows)");
+  return rows as Record<string, unknown>[];
+};
+
 /** A class day as Roll Call lists it, a row for each student in the session's section (names and all: not to leave the server). Throws when the session has ended. */
 export async function readDay(session: RollCallSession, day: string, send: Send = plainly): Promise<Record<string, unknown>[]> {
   if (!isDay(day)) throw new Error("not a day");
   const url = `${rollCallOrigin}/statuses?section_id=${session.sectionId}&class_date=${day}`;
   const response = await send(url, { headers: { accept: "application/json", cookie: session.cookie } });
   if (response.status !== 200) throw new Error(`Roll Call session ended (${response.status})`);
-  return (await response.json()) as Record<string, unknown>[];
+  return rowsOf(response);
 }
 
-/** A class day's marks in the session's section. Throws when the session has ended. */
-export async function readMarks(session: RollCallSession, day: string, send: Send = plainly): Promise<Marks> {
+/** A class day's marks in the session's section, and the students listed with none. Throws when the session has ended. */
+export async function readMarks(session: RollCallSession, day: string, send: Send = plainly): Promise<{ marks: Marks; unmarked: string[] }> {
   const marks: Marks = {};
-  for (const row of await readDay(session, day, send)) if (isStatus(row.attendance) && row.student_id != null) marks[String(row.student_id)] = row.attendance;
-  return marks;
+  const unmarked: string[] = [];
+  for (const row of await readDay(session, day, send)) {
+    if (row.student_id == null) continue;
+    if (isStatus(row.attendance)) marks[String(row.student_id)] = row.attendance;
+    else if (row.attendance == null) unmarked.push(String(row.student_id));
+  }
+  return { marks, unmarked };
 }
 
 /** A student's class day as Roll Call lists its badges: a row for each badge there is, the ones given having an id. Throws when the session has ended. */
@@ -144,7 +156,7 @@ export async function readAwards(session: RollCallSession, canvasCourseId: numbe
   const url = `${rollCallOrigin}/awards?course_id=${canvasCourseId}&student_id=${studentId}&class_date=${day}`;
   const response = await send(url, { headers: { accept: "application/json", cookie: session.cookie } });
   if (response.status !== 200) throw new Error(`Roll Call session ended (${response.status})`);
-  return (await response.json()) as Record<string, unknown>[];
+  return rowsOf(response);
 }
 
 export const badgeName = (award: Record<string, unknown>) => (award.badge as { name?: unknown } | null)?.name;

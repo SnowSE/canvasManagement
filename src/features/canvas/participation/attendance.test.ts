@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { attendanceLine, DayAttendance, isoDay, markRefusal, marksOverwritten, nearestLine, pickAt, picked, plotted, pointAt, smoothed, stretches, studentLines } from "./attendance";
+import { asksPastDay, chosenAfterMark, attendanceLine, DayAttendance, isoDay, markRefusal, marksOverwritten, nearestLine, pickAt, picked, plotted, pointAt, smoothed, stretches, studentLines } from "./attendance";
 
 describe("attendanceLine", () => {
   it("is the share of marked students who came, a late one among them", () => {
@@ -201,5 +201,51 @@ describe("picking a student", () => {
   });
   it("keeps nobody after a click on no student", () => {
     expect(picked(pickAt(pickAt({}, "a"), undefined))).toBeUndefined();
+  });
+});
+
+describe("the cell chosen after a mark is saved", () => {
+  const ids = ["100201", "100202", "100203"];
+  const sent = { studentId: "100201", day: "2026-09-02" };
+  it("is the next student's, the same day", () => {
+    expect(chosenAfterMark(sent, sent, ids, true)).toEqual({ studentId: "100202", day: "2026-09-02" });
+  });
+  it("stays where the user chose while the mark was saving", () => {
+    const other = { studentId: "100203", day: "2026-09-02" };
+    expect(chosenAfterMark(other, sent, ids, true)).toBe(other);
+    expect(chosenAfterMark(undefined, sent, ids, true)).toBeUndefined();
+  });
+  it("stays put with moving on unticked, after the last student, and after a mark for everyone", () => {
+    expect(chosenAfterMark(sent, sent, ids, false)).toBe(sent);
+    const last = { studentId: "100203", day: "2026-09-02" };
+    expect(chosenAfterMark(last, last, ids, true)).toBe(last);
+    const everyone = { studentId: null, day: "2026-09-02" };
+    expect(chosenAfterMark(everyone, everyone, ids, true)).toBe(everyone);
+  });
+});
+
+describe("a mark left on the screen overnight", () => {
+  const classDays = ["2026-09-02", "2026-09-04"];
+  it("is refused for what is now yesterday, when past days were never unlocked", () => {
+    expect(markRefusal(classDays, "2026-09-04", "2026-09-02", asksPastDay("2026-09-02", "2026-09-04", false))).toMatch(/past day/);
+  });
+  it("goes through for a past day unlocked, and for today either way", () => {
+    expect(markRefusal(classDays, "2026-09-04", "2026-09-02", asksPastDay("2026-09-02", "2026-09-04", true))).toBeUndefined();
+    expect(markRefusal(classDays, "2026-09-04", "2026-09-04", asksPastDay("2026-09-04", "2026-09-04", true))).toBeUndefined();
+  });
+});
+
+describe("students with no mark yet", () => {
+  it("have a row all the same, so that they can be marked", () => {
+    const lines = studentLines([{ day: "2026-09-02", marks: { "100201": "present" }, unmarked: ["100202"] }], 5);
+    expect(lines.map((l) => l.id)).toEqual(["100201", "100202"]);
+    expect(lines[1].days).toEqual([{ day: "2026-09-02", badges: [] }]);
+  });
+});
+
+describe("pointing", () => {
+  it("is the same picking when nothing changed, so nothing is drawn again", () => {
+    const at = pointAt({}, "a");
+    expect(pointAt(at, "a")).toBe(at);
   });
 });

@@ -39,10 +39,13 @@ export async function markAttendance(session: RollCallSession, marking: Marking,
   const rows = studentId === null ? listed : listed.filter((row) => String(row.student_id) === studentId);
   if (!rows.length) throw new Error(studentId === null ? "Roll Call lists no students on that day" : "Roll Call does not list that student on that day");
   for (const row of rows) {
-    const wasAbsent = row.attendance === "absent";
-    await setMark(session, row, attendance, send);
     // the badge goes with an absence: for everyone at once it is looked for only where there may be one to give or take back
-    if (studentId !== null || prearranged || wasAbsent) await setPrearranged(session, { canvasCourseId, studentId: String(row.student_id), day, prearranged }, send);
+    const looked = studentId !== null || prearranged || row.attendance === "absent";
+    // looked for before the mark is written: where there is no such badge to give, nothing is changed
+    const award = looked ? (await readAwards(session, canvasCourseId, String(row.student_id), day, send)).find((a) => badgeName(a) === prearrangedBadge) : undefined;
+    if (prearranged && !award) throw new Error(`Roll Call has no ${prearrangedBadge} badge to give`);
+    await setMark(session, row, attendance, send);
+    if (award) await setPrearranged(session, award, prearranged, send);
   }
 }
 
@@ -64,13 +67,8 @@ async function setMark(session: RollCallSession, row: Record<string, unknown>, a
   if (refused(response)) throw new Error(`Roll Call refused the change (${response.status})`);
 }
 
-async function setPrearranged(session: RollCallSession, { canvasCourseId, studentId, day, prearranged }: { canvasCourseId: number; studentId: string; day: string; prearranged: boolean }, send: Send) {
-  // the badge's row for this student's day: given when it has an id
-  const award = (await readAwards(session, canvasCourseId, studentId, day, send)).find((a) => badgeName(a) === prearrangedBadge);
-  if (!award) {
-    if (prearranged) throw new Error(`Roll Call has no ${prearrangedBadge} badge to give`);
-    return;
-  }
+/** Gives or takes back the badge, by its row for the student's day: given when the row has an id. */
+async function setPrearranged(session: RollCallSession, award: Record<string, unknown>, prearranged: boolean, send: Send) {
   const id = award.id ?? undefined;
   if (prearranged === (id !== undefined)) return;
   if (id !== undefined && !Number.isInteger(id)) throw new Error("Roll Call's badge has no usable id");

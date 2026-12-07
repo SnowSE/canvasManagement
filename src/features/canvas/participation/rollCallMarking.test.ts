@@ -68,6 +68,15 @@ describe("markAttendance", () => {
       { url: `${rollCall}/awards`, method: "POST", headers: { ...sent, "content-type": "application/json" }, body: JSON.stringify({ award: awards("100202")[0] }) },
     ]);
   });
+  it("changes nothing, the mark neither, where Roll Call has no such badge to give", async () => {
+    const writes: string[] = [];
+    const send: Send = async (url, asked) => {
+      if ((asked.method ?? "GET") !== "GET") writes.push(url);
+      return Response.json(url === dayUrl ? rows : [{ id: null, badge: { name: "PARTICIPATION" } }]);
+    };
+    await expect(markAttendance(session, { ...on, studentId: "100202", attendance: "absent", prearranged: true }, send)).rejects.toThrow("no ABSENT - PREARRANGED badge");
+    expect(writes).toEqual([]);
+  });
   it("leaves a badge already given alone", async () => {
     const { writes, send } = wire();
     await markAttendance(session, { ...on, studentId: "100201", attendance: "absent", prearranged: true }, send);

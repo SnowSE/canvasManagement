@@ -15,7 +15,7 @@ type Ports = {
   /** Canvas's address that launches the course's Roll Call; none for a course without it. */
   launchUrl: (canvasCourseId: number) => Promise<{ url: string; page: string } | undefined>;
   open: (launchUrl: string) => Promise<RollCallSession>;
-  read: (session: RollCallSession, day: string) => Promise<Marks>;
+  read: (session: RollCallSession, day: string) => Promise<{ marks: Marks; unmarked: string[] }>;
   /** The badges a student was given on a day. */
   badges: (session: RollCallSession, canvasCourseId: number, studentId: string, day: string) => Promise<string[]>;
   /** Changes one student's mark for one day. */
@@ -55,8 +55,8 @@ export function createAttendanceReader({ launchUrl, open, read, badges, mark }: 
     if (kept) return kept;
     const session = launchUrl(canvasCourseId).then(async (launch): Promise<Signed | undefined> => (launch ? { ...(await open(launch.url)), page: launch.page } : undefined));
     sessions.set(canvasCourseId, session);
-    // a sign-in that failed is tried again when next asked for
-    session.catch(() => forget(canvasCourseId, session));
+    // a sign-in that failed, or a course with no Roll Call yet, is tried again when next asked for
+    session.then((signed) => signed || forget(canvasCourseId, session), () => forget(canvasCourseId, session));
     return session;
   }
 
@@ -84,12 +84,12 @@ export function createAttendanceReader({ launchUrl, open, read, badges, mark }: 
       }
     };
     const marksOn = async (day: string): Promise<DayAttendance> => {
-      const marks = await ask((session) => read(session, day));
+      const { marks, unmarked } = await ask((session) => read(session, day));
       // badges say why (an absence arranged beforehand): asked for where a student was not simply present
       const flagged = Object.keys(marks).filter((id) => marks[id] !== "present");
       const given = await Promise.all(flagged.map((id) => ask((session) => badges(session, canvasCourseId, id, day))));
       const withBadges = flagged.flatMap((id, i) => (given[i].length ? [[id, given[i]] as const] : []));
-      return withBadges.length ? { day, marks, badges: Object.fromEntries(withBadges) } : { day, marks };
+      return { day, marks, ...(withBadges.length && { badges: Object.fromEntries(withBadges) }), ...(unmarked.length && { unmarked }) };
     };
     const all = await Promise.all(days.map(marksOn));
     return { rollCall: true, page: (await asked)?.page, days: all };

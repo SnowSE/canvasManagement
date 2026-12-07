@@ -5,10 +5,12 @@ import { Marks } from "./attendance";
 import { Marking } from "./rollCallMarking";
 
 const session = { sectionId: "8001", cookie: "c" };
+type Read = { marks: Marks; unmarked: string[] };
+const listed = (marks: Marks, unmarked: string[] = []): Read => ({ marks, unmarked });
 const ports = () => ({
   launchUrl: vi.fn(async (): Promise<{ url: string; page: string } | undefined> => ({ url: "https://snow.instructure.com/launch", page: "https://snow.instructure.com/courses/7001/assignments/9001" })),
   open: vi.fn(async () => session),
-  read: vi.fn(async (_s: typeof session, day: string): Promise<Marks> => (day === "2026-09-02" ? { "100201": "present" } : {})),
+  read: vi.fn(async (_s: typeof session, day: string): Promise<Read> => listed(day === "2026-09-02" ? { "100201": "present" } : {})),
   badges: vi.fn(async (_s: typeof session, _course: number, student: string, _day: string): Promise<string[]> => (student === "100202" ? ["ABSENT - PREARRANGED"] : [])),
   mark: vi.fn(async (_s: typeof session, _marking: Marking): Promise<void> => {}),
 });
@@ -24,7 +26,7 @@ describe("the attendance reader", () => {
   });
   it("asks for badges only where a student was absent or late, and keeps the ones given", async () => {
     const p = ports();
-    p.read.mockResolvedValue({ "100201": "present", "100202": "absent", "100203": "late" });
+    p.read.mockResolvedValue(listed({ "100201": "present", "100202": "absent", "100203": "late" }));
     expect((await createAttendanceReader(p).courseAttendance(7001, ["2026-09-02"])).days[0].badges).toEqual({ "100202": ["ABSENT - PREARRANGED"] });
     expect(p.badges.mock.calls.map(([, course, student, day]) => [course, student, day])).toEqual([[7001, "100202", "2026-09-02"], [7001, "100203", "2026-09-02"]]);
   });
@@ -38,7 +40,7 @@ describe("the attendance reader", () => {
       asking--;
       return answer;
     };
-    p.read.mockImplementation(() => slowly<Marks>({ "100201": "absent", "100202": "absent", "100203": "late", "100204": "absent" }));
+    p.read.mockImplementation(() => slowly<Read>(listed({ "100201": "absent", "100202": "absent", "100203": "late", "100204": "absent" })));
     p.badges.mockImplementation(() => slowly<string[]>([]));
     const days = ["2026-09-02", "2026-09-04", "2026-09-09", "2026-09-11", "2026-09-14"];
     expect((await createAttendanceReader(p).courseAttendance(7001, days)).days.map((d) => d.day)).toEqual(days);
@@ -75,7 +77,7 @@ describe("the attendance reader", () => {
     const failing = new Set(days);
     p.read.mockImplementation(async (_s, day) => {
       if (failing.delete(day)) throw new Error("Roll Call session ended (302)");
-      return {};
+      return listed({});
     });
     expect((await createAttendanceReader(p).courseAttendance(7001, days)).days).toHaveLength(4);
     expect(p.open).toHaveBeenCalledTimes(2);
@@ -131,6 +133,17 @@ describe("marking a day", () => {
     p.launchUrl.mockResolvedValue(undefined);
     await expect(createAttendanceReader(p).markDay(marking)).rejects.toThrow("no Roll Call");
     expect(p.mark).not.toHaveBeenCalled();
+  });
+});
+
+describe("a course with no Roll Call when first asked", () => {
+  it("is asked again the next time, and lists the unmarked once it has one", async () => {
+    const p = ports();
+    p.launchUrl.mockResolvedValueOnce(undefined);
+    p.read.mockResolvedValue(listed({ "100201": "present" }, ["100202"]));
+    const reader = createAttendanceReader(p).courseAttendance;
+    expect(await reader(7001, ["2026-09-02"])).toEqual({ rollCall: false, days: [] });
+    expect((await reader(7001, ["2026-09-02"])).days).toEqual([{ day: "2026-09-02", marks: { "100201": "present" }, unmarked: ["100202"] }]);
   });
 });
 

@@ -6,7 +6,10 @@ import { Spinner } from "@/components/Spinner";
 import { ReloadIcon } from "@/components/icons/ActionIcons";
 import {
   arranged,
+  asksPastDay,
   AttendancePoint,
+  Cell,
+  chosenAfterMark,
   attendanceLine,
   DayAttendance,
   isoDay,
@@ -126,7 +129,6 @@ function AttendanceChart({ line, students, picked, onPoint, onPick }: { line: At
 
 /** Every student's every class day, a letter a cell; pointing at a row (or clicking, to keep it) picks the student in the chart. */
 /** A mark to change: a student's for a day, or (studentId null) every student's. */
-type Cell = { studentId: string | null; day: string };
 type TableProps = {
   students: StudentLine[];
   name: (student: StudentLine, i: number) => string;
@@ -262,11 +264,12 @@ function Attendance({ courseName, today, days, rollCallPage }: { courseName: str
   const attendanceKey = trpc.participation.attendance.queryKey({ courseName, today });
   const mark = useMutation(
     trpc.participation.mark.mutationOptions({
-      onSuccess: (day, sent) => {
+      onSuccess: async (day, sent) => {
+        // a reading under way began before the mark: it must not land over the day as it now is
+        await queryClient.cancelQueries({ queryKey: attendanceKey });
         queryClient.setQueryData(attendanceKey, (was) => was && { ...was, days: was.days.map((d) => (d.day === day.day ? day : d)) });
         setConfirming(undefined);
-        const next = sent.studentId === null ? undefined : students[students.findIndex((s) => s.id === sent.studentId) + 1];
-        if (movesOn && next) setChosen({ studentId: next.id, day: sent.day });
+        setChosen((was) => chosenAfterMark(was, sent, students.map((s) => s.id), movesOn));
       },
       // the change may or may not have reached Roll Call: read again what it has
       onError: () => queryClient.invalidateQueries({ queryKey: attendanceKey }),
@@ -338,6 +341,8 @@ function Attendance({ courseName, today, days, rollCallPage }: { courseName: str
           editable={editable}
           chosen={chosen}
           onChoose={(cell) => {
+            // not while a mark is saving: its cell stays chosen until Roll Call has answered
+            if (mark.isPending) return;
             mark.reset();
             setConfirming(undefined);
             setChosen(cell);
@@ -387,9 +392,11 @@ function Attendance({ courseName, today, days, rollCallPage }: { courseName: str
                   className="px-2 py-0.5 text-sm"
                   disabled={mark.isPending || (one && (one.mark ?? null) === attendance && one.badges.includes(prearrangedBadge) === prearranged)}
                   onClick={() => {
+                    // the day may have turned since this was drawn: what is no longer open to change is let go, not sent
+                    if (!editable(chosen.day)) return setChosen(undefined);
                     if (overwritten && confirming !== label) return setConfirming(label);
                     const now = isoDay(new Date());
-                    mark.mutate({ courseName, today: now, day: chosen.day, pastDay: chosen.day !== now, studentId: chosen.studentId, attendance, prearranged });
+                    mark.mutate({ courseName, today: now, day: chosen.day, pastDay: asksPastDay(chosen.day, now, pastUnlocked), studentId: chosen.studentId, attendance, prearranged });
                   }}
                 >
                   {confirming === label ? `${label}: change ${overwritten} marks already taken` : label}
@@ -419,14 +426,14 @@ function Attendance({ courseName, today, days, rollCallPage }: { courseName: str
 export default function Participation({ courseName }: { courseName: string }) {
   const trpc = useTRPC();
   // asked for when the pane opens and when ↻ is pressed: each asking reads every class day from Roll Call
-  // today as this window has it since it opened
-  const [today] = useState(() => isoDay(new Date()));
+  // today as this window has it since it opened or last read: ↻ after midnight reads the new day too
+  const [today, setToday] = useState(() => isoDay(new Date()));
   const { data, error, isFetching, refetch } = useQuery(trpc.participation.attendance.queryOptions({ courseName, today }, { staleTime: Infinity, retry: false }));
   return (
     <div className="px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
         <div className="font-semibold text-slate-200">Attendance</div>
-        <button className="unstyled p-1 text-slate-400 hover:text-slate-200" onClick={() => refetch()} disabled={isFetching} title="Read again from Roll Call" aria-label="Read again from Roll Call">
+        <button className="unstyled p-1 text-slate-400 hover:text-slate-200" onClick={() => (isoDay(new Date()) === today ? refetch() : setToday(isoDay(new Date())))} disabled={isFetching} title="Read again from Roll Call" aria-label="Read again from Roll Call">
           {isFetching ? <Spinner /> : <ReloadIcon />}
         </button>
         {isFetching && <span className="text-slate-500">Reading Roll Call…</span>}

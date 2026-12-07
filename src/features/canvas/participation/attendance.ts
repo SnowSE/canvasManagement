@@ -4,7 +4,8 @@ export type AttendanceStatus = (typeof attendanceStatuses)[number];
 /** How each student was marked on a class day, by Canvas id; a student nobody marked is left out. */
 export type Marks = Record<string, AttendanceStatus>;
 /** A class day (YYYY-MM-DD), its marks, and the Roll Call badges given that day to students marked absent or late (by Canvas id). */
-export type DayAttendance = { day: string; marks: Marks; badges?: Record<string, string[]> };
+/** A class day: its marks, the badges with them, and the students Roll Call lists that day with no mark yet. */
+export type DayAttendance = { day: string; marks: Marks; badges?: Record<string, string[]>; unmarked?: string[] };
 
 /** A day as Roll Call names it, by the clock's own date. */
 export const isoDay = (date: Date) =>
@@ -75,7 +76,8 @@ export type StudentLine = { id: string; days: StudentDay[]; arranged: number } &
  * of the student's last `window` marked days they came to (late ones too, less the discount).
  */
 export function studentLines(days: DayAttendance[], window: number, lateDiscount = 0): StudentLine[] {
-  const ids = [...new Set(days.flatMap(({ marks }) => Object.keys(marks)))];
+  // everyone Roll Call lists on any day, marked or not: a student never marked still has a row to mark
+  const ids = [...new Set(days.flatMap(({ marks, unmarked }) => [...Object.keys(marks), ...(unmarked ?? [])]))];
   return ids.map((id) => {
     const average = runningMix(window);
     const line = days.map(({ day, marks, badges }): StudentDay => {
@@ -162,7 +164,25 @@ export type Picking = { pointed?: string; kept?: string; left?: string };
 export const picked = (picking: Picking) => picking.pointed ?? picking.kept;
 
 /** The pointer on a student, or on none. One just let go stays unlit until the pointer has been elsewhere, so letting go shows. */
-export const pointAt = (picking: Picking, id?: string): Picking => (id !== undefined && id === picking.left ? picking : { kept: picking.kept, pointed: id });
+export const pointAt = (picking: Picking, id?: string): Picking =>
+  (id !== undefined && id === picking.left) || (id === picking.pointed && !picking.left) ? picking : { kept: picking.kept, pointed: id };
 
 /** A click: on another student keeps them; on the kept one, or on no student, keeps nobody. */
 export const pickAt = (picking: Picking, id?: string): Picking => (id === undefined || id === picking.kept ? { left: id } : { ...picking, kept: id });
+
+/** A cell of the table: a student's day, or everyone's (no student). */
+export type Cell = { studentId: string | null; day: string };
+
+/**
+ * The cell chosen once a mark for `sent` is saved: the next student's on that day when marks move on,
+ * but only if `sent` is still the cell chosen. A cell chosen while the mark was saving stays chosen,
+ * so that the next mark goes where the user last pointed.
+ */
+export function chosenAfterMark(chosen: Cell | undefined, sent: Cell, ids: string[], movesOn: boolean): Cell | undefined {
+  if (!chosen || chosen.studentId !== sent.studentId || chosen.day !== sent.day) return chosen;
+  const next = sent.studentId === null ? undefined : ids[ids.indexOf(sent.studentId) + 1];
+  return movesOn && next ? { studentId: next, day: sent.day } : chosen;
+}
+
+/** Whether a mark for `day` asks for a past day by name: only with past days unlocked (see markRefusal), never for today. */
+export const asksPastDay = (day: string, today: string, pastUnlocked: boolean) => pastUnlocked && day !== today;
