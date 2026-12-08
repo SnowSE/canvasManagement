@@ -3,6 +3,7 @@ import {
   assertUniqueCourseNames,
   findDuplicateCourseNames,
   getFeedbackDelimitersFromSettings,
+  moveCourseWithinTerm,
   overriddenDefaults,
   parseGlobalSettingsYaml,
 } from "./globalSettingsUtils";
@@ -149,5 +150,38 @@ describe("getFeedbackDelimitersFromSettings", () => {
       correct: ":)",
     };
     expect(getFeedbackDelimitersFromSettings(settings)).toEqual(expected);
+  });
+});
+
+describe("moveCourseWithinTerm", () => {
+  const course = (name: string) => ({ name, path: `./${name}` });
+  // globalSettings.yml lists terms interleaved; the home page groups them
+  const courses = ["a1", "b1", "a2", "a3", "b2", "a4"].map(course);
+  const termOf = (name: string) => name[0];
+  const names = (list: readonly { name: string }[]) => list.map((c) => c.name);
+
+  it("moves a course to another place in its term, leaving other terms where they were", () => {
+    expect(names(moveCourseWithinTerm(courses, termOf, "a1", 3))).toEqual(["a2", "b1", "a3", "a4", "b2", "a1"]);
+    expect(names(moveCourseWithinTerm(courses, termOf, "a4", 0))).toEqual(["a4", "b1", "a1", "a2", "b2", "a3"]);
+  });
+
+  it("moves a course one place, as the arrow keys do", () => {
+    expect(names(moveCourseWithinTerm(courses, termOf, "a2", 0))).toEqual(["a2", "b1", "a1", "a3", "b2", "a4"]);
+    expect(names(moveCourseWithinTerm(courses, termOf, "b1", 1))).toEqual(["a1", "b2", "a2", "a3", "b1", "a4"]);
+  });
+
+  it("leaves the list alone when the course is already there, or the place is outside its term", () => {
+    expect(moveCourseWithinTerm(courses, termOf, "a2", 1)).toBe(courses);
+    expect(moveCourseWithinTerm(courses, termOf, "a1", -1)).toBe(courses);
+    expect(moveCourseWithinTerm(courses, termOf, "a4", 4)).toBe(courses);
+  });
+
+  it("leaves the list alone for a course it doesn't have", () => {
+    expect(moveCourseWithinTerm(courses, termOf, "zz", 1)).toBe(courses);
+  });
+
+  it("does not change the list it was given", () => {
+    moveCourseWithinTerm(courses, termOf, "a1", 3);
+    expect(names(courses)).toEqual(["a1", "b1", "a2", "a3", "b2", "a4"]);
   });
 });

@@ -407,6 +407,43 @@ time("quiz questions one at a time");
 }
 
 time("small window");
+
+// the home page's Edit Mode: a second course in the same term, moved above the first
+{
+  const storage = `${course}/..`;
+  const settingsFile = `${storage}/globalSettings.yml`;
+  const original = await fs.readFile(settingsFile, "utf-8");
+  await fs.mkdir(`${storage}/Second`, { recursive: true });
+  await fs.writeFile(`${storage}/Second/settings.yml`,
+    (await fs.readFile(`${course}/settings.yml`, "utf-8")).replace(/^name: .*$/m, "name: Second").replace(/^canvasId: .*$/m, "canvasId: 2"));
+  await fs.writeFile(settingsFile, `${original.trimEnd()}\n  - path: ./Second\n    name: Second\n`);
+
+  const { ctx, page } = await newPage();
+  const order = () => page.evaluate(() => [...document.querySelectorAll("main a[href^='/course/']")].map((a) => a.innerText.trim()));
+  await page.goto(`${base}/`, { waitUntil: "load" });
+  await waitFor(page, async () => (await order()).length === 2);
+  const handle = (name) => page.getByLabel(`Move ${name}: drag it, or press the up and down arrow keys`);
+  check("home page: no drag handles until Edit Mode", (await handle("Walkthrough").count()) === 0);
+  await page.getByText("Edit Mode").click();
+  await waitFor(page, async () => (await handle("Walkthrough").count()) === 1);
+  await page.dragAndDrop("[data-course='Walkthrough']", "[data-course='Second']");
+  const saved = await waitFor(page, async () => /name: Second[\s\S]*name: Walkthrough/.test(await fs.readFile(settingsFile, "utf-8")));
+  check("Edit Mode: dragging a course below another saves the new order in globalSettings.yml", saved !== undefined);
+  await page.reload({ waitUntil: "load" });
+  await waitFor(page, async () => (await order()).length === 2);
+  check("…and the home page shows it after a reload", (await order()).join() === "Second,Walkthrough", (await order()).join());
+  await page.getByText("Edit Mode").click();
+  await waitFor(page, async () => (await handle("Walkthrough").count()) === 1);
+  await handle("Walkthrough").focus();
+  await page.keyboard.press("ArrowUp");
+  const keyed = await waitFor(page, async () => /name: Walkthrough[\s\S]*name: Second/.test(await fs.readFile(settingsFile, "utf-8")));
+  check("Edit Mode: the up arrow key on a course's handle moves it up", keyed !== undefined, (await order()).join());
+  await ctx.close();
+  await fs.writeFile(settingsFile, original);
+  await fs.rm(`${storage}/Second`, { recursive: true });
+}
+
+time("home page edit mode");
 check("no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
 await browser.close();
 for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail && !r.ok ? `  (${r.detail})` : ""}`);

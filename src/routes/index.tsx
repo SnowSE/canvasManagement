@@ -15,7 +15,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
-  const [isDeleting, setIsDeleting] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [openForm, setOpenForm] = useState<"new" | "existing" | null>(null);
   const toggleForm = (form: "new" | "existing") =>
     setOpenForm((current) => (current === form ? null : form));
@@ -27,9 +27,9 @@ function Home() {
         <div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Toggle
-              label={"Delete Mode"}
-              value={isDeleting}
-              onChange={(set) => setIsDeleting(set)}
+              label={"Edit Mode"}
+              value={isEditing}
+              onChange={(set) => setIsEditing(set)}
             />
             <div className="flex flex-wrap gap-3">
               <button onClick={() => toggleForm("new")}>
@@ -48,7 +48,7 @@ function Home() {
           />
         </div>
         <div className=" flex justify-center">
-          <CourseList isDeleting={isDeleting} />
+          <CourseList isEditing={isEditing} />
         </div>
         <TodaysLectures />
         <Handouts />
