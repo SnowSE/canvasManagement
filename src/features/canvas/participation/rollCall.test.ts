@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
+import { baseCanvasUrl } from "@/services/urlUtils";
 import { openRollCall, readBadges, readMarks, Send, stopped } from "./rollCall";
 
 // the hops of a launch, as Canvas and Roll Call answered them (invented ids)
-const canvas = "https://snow.instructure.com";
+// the Canvas the app is set to, whichever it is: the sign-in allows that host and Roll Call's, no other
+const canvas = baseCanvasUrl;
+const canvasHost = new URL(canvas).host;
 const rollCall = "https://rollcall.instructure.com";
 const launchUrl = `${canvas}/courses/7001/external_tools/sessionless_launch?verifier=v&session_token=t`;
 const launchPage = (action: string) =>
@@ -64,7 +67,7 @@ describe("openRollCall", () => {
   });
   it("stops at a page Canvas shows instead of passing through (its authorize page), and accepts nothing", async () => {
     const { calls, send } = launch({ [`GET ${canvas}/login/oauth2/auth?client_id=1`]: () => page("<form action='/login/oauth2/accept' method='post'>") });
-    await expect(openRollCall(launchUrl, send)).rejects.toThrow("stopped at snow.instructure.com/login/oauth2/auth (200)");
+    await expect(openRollCall(launchUrl, send)).rejects.toThrow(`stopped at ${canvasHost}/login/oauth2/auth (200)`);
     expect(calls.at(-1)?.url).toContain("oauth2/auth");
   });
   it("starts nowhere but at Canvas, and its errors keep the address's secrets out", async () => {
@@ -136,7 +139,7 @@ describe("what a sign-in sends on, and what it says when it stops", () => {
   });
   it("names the host and path where it stopped, without the query or a long piece of the path", () => {
     const at = new URL(`${canvas}/login/session_token/0123456789abcdef0123456789abcdef/next?verifier=secret`);
-    expect(stopped(at, 403).message).toBe("Roll Call sign-in stopped at snow.instructure.com/login/session_token/…/next (403)");
+    expect(stopped(at, 403).message).toBe(`Roll Call sign-in stopped at ${canvasHost}/login/session_token/…/next (403)`);
   });
 });
 
@@ -170,7 +173,7 @@ describe("the sign-in's limits, each held by a test (found unheld by mutation te
   });
   it("is signed in only on Roll Call's section page, answered in full", async () => {
     const onCanvas = launch({ [`GET ${rollCall}/canvas_oauth?code=x`]: () => redirect(`${canvas}/sections/8001`), [`GET ${canvas}/sections/8001`]: () => page("") });
-    await expect(openRollCall(launchUrl, onCanvas.send)).rejects.toThrow("stopped at snow.instructure.com/sections/8001 (200)");
+    await expect(openRollCall(launchUrl, onCanvas.send)).rejects.toThrow(`stopped at ${canvasHost}/sections/8001 (200)`);
     const refused = launch({ [`GET ${rollCall}/sections/8001`]: () => new Response("", { status: 403 }) });
     await expect(openRollCall(launchUrl, refused.send)).rejects.toThrow("stopped at rollcall.instructure.com/sections/8001 (403)");
     const deeper = launch({ [`GET ${rollCall}/canvas_oauth?code=x`]: () => redirect(`${rollCall}/x/sections/8001`), [`GET ${rollCall}/x/sections/8001`]: () => page("") });

@@ -8,7 +8,7 @@ const session = { sectionId: "8001", cookie: "c" };
 type Read = { marks: Marks; unmarked: string[] };
 const listed = (marks: Marks, unmarked: string[] = []): Read => ({ marks, unmarked });
 const ports = () => ({
-  launchUrl: vi.fn(async (): Promise<{ url: string; page: string } | undefined> => ({ url: "https://snow.instructure.com/launch", page: "https://snow.instructure.com/courses/7001/assignments/9001" })),
+  launchUrl: vi.fn(async (): Promise<{ url: string; page: string } | undefined> => ({ url: "https://canvas.example.edu/launch", page: "https://canvas.example.edu/courses/7001/assignments/9001" })),
   open: vi.fn(async () => session),
   read: vi.fn(async (_s: typeof session, day: string): Promise<Read> => listed(day === "2026-09-02" ? { "100201": "present" } : {})),
   badges: vi.fn(async (_s: typeof session, _course: number, student: string, _day: string): Promise<string[]> => (student === "100202" ? ["ABSENT - PREARRANGED"] : [])),
@@ -20,7 +20,7 @@ describe("the attendance reader", () => {
     const reader = createAttendanceReader(ports()).courseAttendance;
     expect(await reader(7001, ["2026-09-02", "2026-09-04"])).toEqual({
       rollCall: true,
-      page: "https://snow.instructure.com/courses/7001/assignments/9001",
+      page: "https://canvas.example.edu/courses/7001/assignments/9001",
       days: [{ day: "2026-09-02", marks: { "100201": "present" } }, { day: "2026-09-04", marks: {} }],
     });
   });
@@ -149,6 +149,7 @@ describe("a course with no Roll Call when first asked", () => {
 
 describe("under the walkthrough's fake Canvas", () => {
   it("has no Roll Call, and asks neither Canvas nor Roll Call anything", async () => {
+    // only that it is set matters here: nothing is sent to it
     vi.stubEnv("CANVAS_FAKE_URL", "http://127.0.0.1:9");
     const asked = vi.spyOn(canvasAssignmentService, "getAll");
     expect(await courseAttendance(7001, ["2026-09-02"])).toEqual({ rollCall: false, days: [] });
