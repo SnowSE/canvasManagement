@@ -41,6 +41,11 @@ describe("how items stand against Canvas", () => {
     expect(statusOf("page", item("Day 2"), "Week 1")).toBe(inSync);
     expect(ready).toBe(false);
   });
+  it("an item whose changes are held until a day to come says so beside its kind's word, and no longer once the day has come", () => {
+    const held = { ...item("Day 2"), holdChangesUntil: "01/11/2027" };
+    expect(statusesOf(answered, new Date(2026, 11, 8)).statusOf("page", held, "Week 1")).toEqual({ ...inSync, held: "01/11/2027" });
+    expect(statusesOf(answered, new Date(2027, 0, 11)).statusOf("page", held, "Week 1")).toBe(inSync);
+  });
   it("is ready once Canvas has answered for every kind", () => {
     expect(statusesOf(answered).ready).toBe(true);
   });

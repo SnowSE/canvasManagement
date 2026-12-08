@@ -25,6 +25,13 @@ export const statusIcons: Record<Kind, FC> = {
       <path d="M20 21v-5h-5" />
     </Svg>
   ),
+  // a pause
+  held: () => (
+    <Svg label="Held for later" className="text-sky-300">
+      <path d="M9 5v14" />
+      <path d="M15 5v14" />
+    </Svg>
+  ),
   // an eye struck through
   unpublished: () => (
     <Svg label="Unpublished" className="text-amber-300">

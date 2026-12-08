@@ -2,11 +2,12 @@ import { ItemKind } from "@/features/local/course/courseItemTypes";
 // The module list's bulk rules: which items its filters show, toggling a
 // whole set of checkboxes, and running an action on each item in turn.
 
-export type Kind = "notInCanvas" | "needsSync" | "unpublished" | "withErrors";
+export type Kind = "notInCanvas" | "needsSync" | "held" | "unpublished" | "withErrors";
 /** The module list's status filters, in the order the list shows them. */
 export const kinds: { kind: Kind; label: string }[] = [
   { kind: "notInCanvas", label: "not in Canvas" },
   { kind: "needsSync", label: "need sync" },
+  { kind: "held", label: "held for later" },
   { kind: "unpublished", label: "unpublished" },
   { kind: "withErrors", label: "with errors" },
 ];
@@ -17,9 +18,12 @@ export const kindsOf = (s: {
   differences: unknown[];
   unpublished?: boolean;
   problem?: string;
+  held?: string;
 }): Kind[] => [
-  ...(s.status === "localOnly" ? ["notInCanvas" as const] : []),
-  ...(s.differences.length > 0 ? ["needsSync" as const] : []),
+  // a held item that would otherwise be to add or to sync is counted as held instead: neither is asked of it yet
+  ...(s.status === "localOnly" && !s.held ? ["notInCanvas" as const] : []),
+  ...(s.differences.length > 0 && !s.held ? ["needsSync" as const] : []),
+  ...(s.held && (s.status === "localOnly" || s.differences.length > 0) ? ["held" as const] : []),
   ...(s.unpublished ? ["unpublished" as const] : []),
   ...(s.problem ? ["withErrors" as const] : []),
 ];

@@ -42,7 +42,8 @@ export function BulkBar() {
   const visibleChecked = visible.filter(selection.isSelected).length;
 
   // one item at a time; the ones that fail stay checked, to try again
-  const problemOf = (r: ModuleItemRef) => statusOf(r).problem;
+  // nor is an item whose changes are held for later (see heldUntil): it is sent from its own page, or once its day has come
+  const problemOf = (r: ModuleItemRef) => statusOf(r).problem ?? (statusOf(r).held && `held until ${statusOf(r).held}`);
   const run = async (doing: string, refs: ModuleItemRef[], action: (r: ModuleItemRef) => Promise<unknown>, each = updateEach<ModuleItemRef>) => {
     const show = (done: number) => setProgress(`${doing} ${done + 1} of ${refs.length}…`);
     show(0);

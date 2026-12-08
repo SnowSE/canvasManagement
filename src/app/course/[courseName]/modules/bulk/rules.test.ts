@@ -187,3 +187,15 @@ describe("a checked item's course", () => {
     expect(() => ofItsCourse({ A: {} }, { courseName: "toString" })).toThrow();
   });
 });
+
+describe("an item whose changes are held for later", () => {
+  it("is counted as held, not as to add or to sync, so the lines still add up", () => {
+    expect(kindsOf(status({ differences: 2 }))).toEqual(["needsSync"]);
+    expect(kindsOf({ ...status({ differences: 2 }), held: "01/11/2027" })).toEqual(["held"]);
+    expect(kindsOf({ ...status({ status: "localOnly" }), held: "01/11/2027" })).toEqual(["held"]);
+  });
+  it("is not counted as held when nothing differs, and its errors and being unpublished still show", () => {
+    expect(kindsOf({ ...status({}), held: "01/11/2027" })).toEqual([]);
+    expect(kindsOf({ ...status({ differences: 1, unpublished: true, problem: "dates" }), held: "01/11/2027" })).toEqual(["held", "unpublished", "withErrors"]);
+  });
+});

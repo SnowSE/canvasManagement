@@ -16,6 +16,7 @@ export interface LocalAssignment extends IModuleItem {
   dueAt: string; // 08/21/2023 23:59:00
   // orders it in its module and day instead of UnlockAt/DueAt
   dateForOrdering?: string;
+  holdChangesUntil?: string;
   localAssignmentGroupName?: string;
   submissionTypes: AssignmentSubmissionType[];
   allowedFileUploadExtensions: string[];
@@ -56,6 +57,7 @@ export const zodLocalAssignment = z.object({
     .describe("Date and time when the assignment locks (MM/DD/YYYY HH:MM:SS)"),
   dueAt: z.string().describe("Due date and time (MM/DD/YYYY HH:MM:SS)"),
   dateForOrdering: z.string().optional(),
+  holdChangesUntil: z.string().optional(),
   localAssignmentGroupName: z.string().optional(),
   submissionTypes: zodAssignmentSubmissionType.array(),
   allowedFileUploadExtensions: z.string().array(),

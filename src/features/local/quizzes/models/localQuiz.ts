@@ -17,6 +17,7 @@ export const zodLocalQuiz = z.object({
   dueAt: z.string(),
   // orders it in its module and day instead of UnlockAt/DueAt
   dateForOrdering: z.string().optional(),
+  holdChangesUntil: z.string().optional(),
   shuffleAnswers: z.boolean(),
   showCorrectAnswers: z
     .boolean()
