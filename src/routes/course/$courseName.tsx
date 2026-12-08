@@ -1,13 +1,8 @@
 import { createFileRoute, Outlet, retainSearchParams } from "@tanstack/react-router";
-import CourseContextProvider from "@/app/course/[courseName]/context/CourseContextProvider";
+import { CourseProviders } from "@/app/course/[courseName]/context/CourseProviders";
 import { Suspense, useEffect } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { warmEditor } from "@/components/editor/MonacoEditor";
-import DraggingContextProvider from "@/app/course/[courseName]/context/drag/DraggingContextProvider";
-import { DragStyleContextProvider } from "@/app/course/[courseName]/context/drag/dragStyleContext";
-import CalendarItemsContextProvider from "@/app/course/[courseName]/context/CalendarItemsContextProvider";
-import { SyncStatusProvider } from "@/app/course/[courseName]/calendar/day/useItemSyncStatus";
-import CalendarQuizQuestionsProvider from "@/app/course/[courseName]/context/CalendarQuizQuestionsProvider";
 import { useAllModulesFiles } from "@/features/local/files/fileHooks";
 import { CourseFrameWithPanes as CourseFrame } from "@/app/course/[courseName]/panes/CourseFrame";
 
@@ -30,30 +25,18 @@ function CourseLayout() {
   }
   return (
     <Suspense>
-      <CourseContextProvider localCourseName={decodedCourseName}>
-        {/* the calendar, the module list and an item's editor show the same
-            items with the same status against Canvas; held here so the
-            statuses, drags and panes carry over from page to page */}
-        <DragStyleContextProvider>
-          <DraggingContextProvider>
-            <CalendarItemsContextProvider>
-              <CalendarQuizQuestionsProvider>
-                <SyncStatusProvider>
-                  {/* its own boundary: the fetch starts with the page without holding it */}
-                  <ErrorBoundary fallback={null}>
-                    <Suspense>
-                      <WarmUp />
-                    </Suspense>
-                  </ErrorBoundary>
-                  <CourseFrame>
-                    <Outlet />
-                  </CourseFrame>
-                </SyncStatusProvider>
-              </CalendarQuizQuestionsProvider>
-            </CalendarItemsContextProvider>
-          </DraggingContextProvider>
-        </DragStyleContextProvider>
-      </CourseContextProvider>
+      {/* held here so the statuses, drags and panes carry over from page to page */}
+      <CourseProviders courseName={decodedCourseName}>
+        {/* its own boundary: the fetch starts with the page without holding it */}
+        <ErrorBoundary fallback={null}>
+          <Suspense>
+            <WarmUp />
+          </Suspense>
+        </ErrorBoundary>
+        <CourseFrame>
+          <Outlet />
+        </CourseFrame>
+      </CourseProviders>
     </Suspense>
   );
 }
