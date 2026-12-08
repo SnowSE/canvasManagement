@@ -139,3 +139,52 @@ describe("what a sign-in sends on, and what it says when it stops", () => {
     expect(stopped(at, 403).message).toBe("Roll Call sign-in stopped at snow.instructure.com/login/session_token/…/next (403)");
   });
 });
+
+describe("the sign-in's limits, each held by a test (found unheld by mutation testing)", () => {
+  it("stops at a redirect to plain http, even on Roll Call's own name", async () => {
+    const { calls, send } = launch({ [`GET ${rollCall}/cookie_test`]: () => redirect("http://rollcall.instructure.com/") });
+    await expect(openRollCall(launchUrl, send)).rejects.toThrow("stopped at rollcall.instructure.com/");
+    expect(calls.some((c) => c.url.startsWith("http:"))).toBe(false);
+  });
+  it("gives up after twelve hops of a redirect that never ends", async () => {
+    const { calls, send } = launch({ [`GET ${rollCall}/cookie_test`]: () => redirect("/cookie_test") });
+    await expect(openRollCall(launchUrl, send)).rejects.toThrow("stopped at rollcall.instructure.com/cookie_test");
+    // the launch page, then twelve hops from the form's POST on
+    expect(calls).toHaveLength(13);
+  });
+  it("follows only a redirect: an address named on any other answer is not gone to", async () => {
+    const elsewhere = `${rollCall}/sections/9999`;
+    for (const status of [200, 404]) {
+      const { calls, send } = launch({ [`GET ${rollCall}/cookie_test`]: () => new Response("", { status, headers: [["location", elsewhere]] }) });
+      await expect(openRollCall(launchUrl, send)).rejects.toThrow(`stopped at rollcall.instructure.com/cookie_test (${status})`);
+      expect(calls.some((c) => c.url === elsewhere)).toBe(false);
+    }
+  });
+  it("takes the launch form only from Canvas's own page, answered in full", async () => {
+    const form = launchPage(`${rollCall}/launch`);
+    const moved = launch({ [`GET ${launchUrl}`]: () => redirect(`${rollCall}/somewhere`), [`GET ${rollCall}/somewhere`]: () => page(form) });
+    await expect(openRollCall(launchUrl, moved.send)).rejects.toThrow("stopped at rollcall.instructure.com/somewhere (200)");
+    const failed = launch({ [`GET ${launchUrl}`]: () => new Response(form, { status: 500 }) });
+    await expect(openRollCall(launchUrl, failed.send)).rejects.toThrow("(500)");
+    expect([...moved.calls, ...failed.calls].some((c) => c.method === "POST")).toBe(false);
+  });
+  it("is signed in only on Roll Call's section page, answered in full", async () => {
+    const onCanvas = launch({ [`GET ${rollCall}/canvas_oauth?code=x`]: () => redirect(`${canvas}/sections/8001`), [`GET ${canvas}/sections/8001`]: () => page("") });
+    await expect(openRollCall(launchUrl, onCanvas.send)).rejects.toThrow("stopped at snow.instructure.com/sections/8001 (200)");
+    const refused = launch({ [`GET ${rollCall}/sections/8001`]: () => new Response("", { status: 403 }) });
+    await expect(openRollCall(launchUrl, refused.send)).rejects.toThrow("stopped at rollcall.instructure.com/sections/8001 (403)");
+    const deeper = launch({ [`GET ${rollCall}/canvas_oauth?code=x`]: () => redirect(`${rollCall}/x/sections/8001`), [`GET ${rollCall}/x/sections/8001`]: () => page("") });
+    await expect(openRollCall(launchUrl, deeper.send)).rejects.toThrow("stopped at");
+  });
+  it("asks for nothing that only ends like a day, or for a student with no id", async () => {
+    const session = { sectionId: "8001", cookie: "c" };
+    const { calls, send } = wire({ [`GET ${rollCall}/statuses?section_id=8001&class_date=2026-09-02`]: () => Response.json([{ id: 1, attendance: "present", student_id: null }, { id: 2, attendance: null }]) });
+    await expect(readMarks(session, "x=1&class_date=2026-09-02", send)).rejects.toThrow("not a day");
+    expect(calls).toHaveLength(0);
+    expect(await readMarks(session, "2026-09-02", send)).toEqual({ marks: {}, unmarked: [] });
+  });
+  it("says the session is over when the badges are refused", async () => {
+    const { send } = wire({ [`GET ${rollCall}/awards?course_id=7001&student_id=100202&class_date=2026-09-02`]: () => new Response("", { status: 302 }) });
+    await expect(readBadges({ sectionId: "8001", cookie: "c" }, 7001, "100202", "2026-09-02", send)).rejects.toThrow("Roll Call session ended (302)");
+  });
+});

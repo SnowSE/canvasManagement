@@ -137,4 +137,37 @@ describe("markAttendance", () => {
     await expect(markAttendance(session, { ...on, studentId: null, attendance: "late" }, send)).rejects.toThrow("refused the change (500)");
     expect(writes).toHaveLength(1);
   });
+  it("writes nothing for a student id that only ends in digits", async () => {
+    const { writes, send } = wire();
+    await expect(markAttendance(session, { ...on, studentId: "1 or 100202", attendance: "late" }, send)).rejects.toThrow("not a mark");
+    expect(writes).toEqual([]);
+  });
+  it("for everyone, takes back the badge of a student who was absent and no longer is", async () => {
+    const writes: string[] = [];
+    const send: Send = async (url, asked) => {
+      if ((asked.method ?? "GET") !== "GET") writes.push(`${asked.method} ${url}`);
+      if (url === dayUrl) return Response.json([{ ...rows[0], attendance: "absent" }]);
+      return Response.json(awards("100201"));
+    };
+    await markAttendance(session, { ...on, studentId: null, attendance: "present" }, send);
+    expect(writes).toEqual([`PUT ${rollCall}/statuses/41`, `DELETE ${rollCall}/awards/77`]);
+  });
+  it("sends no change to a mark or a badge whose id is not a whole number, and deletes nothing that has no id", async () => {
+    const odd = (row: object, award: object) => {
+      const writes: string[] = [];
+      const send: Send = async (url, asked) => {
+        if ((asked.method ?? "GET") !== "GET") writes.push(url);
+        return Response.json(url === dayUrl ? [row] : [award]);
+      };
+      return { writes, send };
+    };
+    const badge = awards("100201")[0];
+    const badMark = odd({ ...rows[0], id: "41/../7" }, badge);
+    await expect(markAttendance(session, { ...on, studentId: "100201", attendance: "late" }, badMark.send)).rejects.toThrow("no usable id");
+    const badBadge = odd({ ...rows[0], attendance: "absent" }, { ...badge, id: "77/../7" });
+    await expect(markAttendance(session, { ...on, studentId: "100201", attendance: "absent" }, badBadge.send)).rejects.toThrow("no usable id");
+    const noId = odd({ ...rows[0], id: null }, { ...badge, id: null });
+    await markAttendance(session, { ...on, studentId: "100201", attendance: null }, noId.send);
+    expect([...badMark.writes, ...badBadge.writes, ...noId.writes]).toEqual([]);
+  });
 });
