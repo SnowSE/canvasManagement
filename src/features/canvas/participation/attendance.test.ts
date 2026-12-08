@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { asksPastDay, chosenAfterMark, attendanceLine, DayAttendance, isoDay, markRefusal, marksOverwritten, nearestLine, pickAt, picked, plotted, pointAt, smoothed, stretches, studentLines } from "./attendance";
+import { together, asksPastDay, chosenAfterMark, attendanceLine, DayAttendance, isoDay, markRefusal, marksOverwritten, nearestLine, pickAt, picked, plotted, pointAt, smoothed, stretches, studentLines } from "./attendance";
 
 describe("attendanceLine", () => {
   it("is the share of marked students who came, a late one among them", () => {
@@ -247,5 +247,19 @@ describe("pointing", () => {
   it("is the same picking when nothing changed, so nothing is drawn again", () => {
     const at = pointAt({}, "a");
     expect(pointAt(at, "a")).toBe(at);
+  });
+});
+
+describe("together", () => {
+  it("is every course's class days in order, the same student in two courses kept apart", () => {
+    const days = together([
+      { course: "A", days: [{ day: "2026-09-03", marks: { "100201": "present" }, badges: { "100201": [] }, unmarked: ["100202"] }] },
+      { course: "B", days: [{ day: "2026-09-02", marks: { "100201": "absent" } }, { day: "2026-09-03", marks: { "100201": "late" } }] },
+    ]);
+    expect(days).toEqual([
+      { day: "2026-09-02", marks: { "B/100201": "absent" }, badges: {}, unmarked: [] },
+      { day: "2026-09-03", marks: { "A/100201": "present", "B/100201": "late" }, badges: { "A/100201": [] }, unmarked: ["A/100202"] },
+    ]);
+    expect(studentLines(days, 1).map((s) => s.id)).toEqual(["B/100201", "A/100201", "A/100202"]);
   });
 });

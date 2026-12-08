@@ -72,8 +72,10 @@ export const passesContents = (search: ContentsSearch | undefined, type: string,
  * answered and every module has counted with that answer. Until then it
  * says it's checking, rather than counts that would change.
  */
-export const settled = (ready: boolean, moduleNames: string[], reportedModules: string[]) =>
-  ready && moduleNames.every((m) => reportedModules.includes(m));
+export const settled = (listed: string[], courses: Record<string, { ready: boolean; moduleNames: string[] } | undefined>, reportedModules: string[]) =>
+  listed.every((course) => courses[course]?.ready && courses[course].moduleNames.every((m) => reportedModules.includes(moduleKey(course, m))));
+/** A module in the list, which may hold several courses (a term's) with modules of the same name. */
+export const moduleKey = (courseName: string, moduleName: string) => `${courseName}/${moduleName}`;
 
 /** The checked items still shown (`shown`: their keys): what a filter or the search hides is unchecked. Unchanged, the same object. */
 export function onlyShown<T>(selected: Record<string, T>, shown: string[]) {
@@ -118,3 +120,12 @@ export async function updateEach<T>(
  */
 export const sendEach = <T>(items: T[], problemOf: (item: T) => string | undefined, send: (item: T) => Promise<unknown>, onProgress: (done: number) => void) =>
   updateEach(items, (item) => (problemOf(item) ? Promise.reject(new Error(problemOf(item))) : send(item)), onProgress);
+
+/**
+ * An item's own course among the list's (see CourseHands): a checked item is
+ * only ever acted on by its own course's hands, and by none if its course has left the list.
+ */
+export function ofItsCourse<H>(courses: Record<string, H>, ref: { courseName: string }): H {
+  if (!Object.hasOwn(courses, ref.courseName)) throw new Error(`${ref.courseName} is not in the list`);
+  return courses[ref.courseName];
+}

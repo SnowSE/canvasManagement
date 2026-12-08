@@ -1,23 +1,38 @@
 "use client";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { IModuleItem } from "@/features/local/modules/IModuleItem";
-import { ItemType } from "../../calendar/day/useItemSyncStatus";
+import { ItemType, useItemSyncStatus } from "../../calendar/day/useItemSyncStatus";
 import { Filter, Kind, noFilter, onlyShown, toggleAll } from "./rules";
 
 export interface ModuleItemRef {
+  courseName: string;
   type: ItemType;
   item: IModuleItem;
   moduleName: string;
 }
-export const keyOf = ({ type, item, moduleName }: ModuleItemRef) =>
-  `${type}/${moduleName}/${item.name}`;
+export const keyOf = ({ courseName, type, item, moduleName }: ModuleItemRef) =>
+  `${courseName}/${type}/${moduleName}/${item.name}`;
+
+/**
+ * A course in the list (see CourseInList): how its items are sent to and
+ * removed from Canvas and how they stand against it, each by the course's own
+ * hooks, so a checked item is only ever acted on in its own course.
+ */
+export interface CourseHands {
+  send: Record<ItemType, (ref: ModuleItemRef) => Promise<unknown>>;
+  remove: Record<ItemType, (ref: ModuleItemRef) => Promise<unknown>>;
+  statusOf: ReturnType<typeof useItemSyncStatus>["statusOf"];
+  ready: boolean;
+  moduleNames: string[];
+}
 
 // The items checked in the module list, the filters on what it shows, and
 // what each module shows (so "select all visible" covers every module).
 // Opening every module is a request each module answers itself;
 // right-clicking a checked item opens the menu for all checked items.
-function useSelectionState() {
+function useSelectionState(listed: string[]) {
   const [selected, setSelected] = useState<Record<string, ModuleItemRef>>({});
+  const [courses, setCourses] = useState<Record<string, CourseHands>>({});
   // what the list shows (see matches)
   const [filter, setFilter] = useState<Filter>(noFilter);
   const change = (next: (f: Filter) => Filter) => {
@@ -59,6 +74,13 @@ function useSelectionState() {
       ),
     set: (refs: ModuleItemRef[]) =>
       setSelected(Object.fromEntries(refs.map((r) => [keyOf(r), r]))),
+    /** The courses the list is to hold, joined yet or not. */
+    listed,
+    courses,
+    /** A course enters the list, tells it what has changed, or (undefined) leaves it. */
+    join: useCallback((courseName: string, hands?: CourseHands) => {
+      setCourses(({ [courseName]: _was, ...rest }) => (hands ? { ...rest, [courseName]: hands } : rest));
+    }, []),
     filter,
     toggleType: (type: ItemType) => change((f) => ({ ...f, types: flip(f.types, type) })),
     toggleKind: (kind: Kind) => change((f) => ({ ...f, kinds: flip(f.kinds, kind) })),
@@ -68,7 +90,7 @@ function useSelectionState() {
     present,
     reportedModules: Object.keys(kindsBy),
     typeCount: (type: ItemType) => Object.values(typesBy).flat().filter((t) => t === type).length,
-    report: useCallback((moduleName: string, refs: ModuleItemRef[], itemKinds: Kind[], itemTypes: ItemType[], searched: Searched) => {
+    report: useCallback((moduleName: string /* see moduleKey */, refs: ModuleItemRef[], itemKinds: Kind[], itemTypes: ItemType[], searched: Searched) => {
       setSearchBy((n) => ({ ...n, [moduleName]: searched }));
       setVisibleBy((v) => ({ ...v, [moduleName]: refs }));
       setKindsBy((k) => ({ ...k, [moduleName]: itemKinds }));
@@ -106,9 +128,9 @@ const ModuleSelectionContext = createContext<ReturnType<typeof useSelectionState
   undefined,
 );
 
-export function ModuleSelectionProvider({ children }: { children: ReactNode }) {
+export function ModuleSelectionProvider({ courses = [], children }: { courses?: string[]; children: ReactNode }) {
   return (
-    <ModuleSelectionContext.Provider value={useSelectionState()}>
+    <ModuleSelectionContext.Provider value={useSelectionState(courses)}>
       {children}
     </ModuleSelectionContext.Provider>
   );

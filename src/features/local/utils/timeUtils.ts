@@ -181,3 +181,8 @@ export function groupByStartDate(courses: LocalCourseSettings[]): {
     },
   );
 }
+
+/** The names of the courses that start the day this one does: its term. */
+export const termCourseNames = (courses: LocalCourseSettings[], courseName: string) =>
+  (Object.values(groupByStartDate(courses)).find((term) => term.some((c) => c.name === courseName)) ?? [])
+    .map((c) => c.name);

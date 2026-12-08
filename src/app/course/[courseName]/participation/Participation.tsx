@@ -1,6 +1,6 @@
 "use client";
-import { MouseEvent, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Fragment, MouseEvent, useState } from "react";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { Spinner } from "@/components/Spinner";
 import { ReloadIcon } from "@/components/icons/ActionIcons";
@@ -26,7 +26,9 @@ import {
   stretches,
   StudentDay,
   StudentLine,
+  studentIn,
   studentLines,
+  together,
 } from "@/features/canvas/participation/attendance";
 
 const dateOf = (day: string) => new Date(`${day}T12:00`);
@@ -246,7 +248,10 @@ const choices = [
   { attendance: null, prearranged: false, label: "Not marked" },
 ] as const;
 
-function Attendance({ courseName, today, days, rollCallPage }: { courseName: string; today: string; days: DayAttendance[]; rollCallPage?: string }) {
+/** One course's attendance, where marks can be changed, or several courses' as one (see together), which only shows. */
+function Attendance({ courses, today, days, rollCallPage }: { courses: string[]; today: string; days: DayAttendance[]; rollCallPage?: string }) {
+  const [courseName, ...others] = courses;
+  const several = others.length > 0;
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   // Changing marks: off until asked for, today's class only until past days are unlocked too,
@@ -275,7 +280,8 @@ function Attendance({ courseName, today, days, rollCallPage }: { courseName: str
       onError: () => queryClient.invalidateQueries({ queryKey: attendanceKey }),
     }),
   );
-  const roster = useQuery(trpc.roster.students.queryOptions(courseName, { staleTime: Infinity, retry: false }));
+  const rosters = useQueries({ queries: courses.map((course) => trpc.roster.students.queryOptions(course, { staleTime: Infinity, retry: false })) });
+  const onRoster = rosters.flatMap((roster, i) => (roster.data?.students ?? []).map((s) => ({ ...s, key: several ? studentIn(courses[i], s.id) : String(s.id) })));
   const [named, setNamed] = useState(false);
   // how many class days the lines average over, and how much less than a full day a late one counts
   const [span, setSpan] = useState(5);
@@ -284,14 +290,15 @@ function Attendance({ courseName, today, days, rollCallPage }: { courseName: str
   const [picking, setPicking] = useState<Picking>({});
   const setPointed = (id?: string) => setPicking((was) => pointAt(was, id));
   const keep = (id?: string) => setPicking((was) => pickAt(was, id));
-  const sortableNames = new Map(roster.data?.students.map((s) => [String(s.id), s.sortableName]));
-  const emails = new Map(roster.data?.students.map((s) => [String(s.id), s.email]));
+  const sortableNames = new Map(onRoster.map((s) => [s.key, s.sortableName]));
+  const emails = new Map(onRoster.map((s) => [s.key, s.email]));
   // in the roster's order (by name), whether or not the names show; a student no longer on it last
   const students = studentLines(days, span, lateDiscount / 100).sort((a, b) => (sortableNames.get(a.id) ?? "￿").localeCompare(sortableNames.get(b.id) ?? "￿"));
   const daily = attendanceLine(days, lateDiscount / 100);
   const marked = daily.filter((point) => point.rate !== undefined).length;
   const pickedId = pickedOf(picking);
-  const nameOf = (student: StudentLine, i: number) => (named ? (sortableNames.get(student.id) ?? "Not on the roster") : `Student ${i + 1}`);
+  const courseOf = (student: StudentLine) => (several ? ` · ${courses.find((course) => student.id.startsWith(studentIn(course, "")))}` : "");
+  const nameOf = (student: StudentLine, i: number) => (named ? (sortableNames.get(student.id) ?? "Not on the roster") : `Student ${i + 1}`) + courseOf(student);
   // the days the chosen cell stands for: the one student's, or every student's
   const chosenStudent = students.find((s) => s.id === chosen?.studentId);
   const chosenDays = chosen ? (chosen.studentId === null ? students : chosenStudent ? [chosenStudent] : []).flatMap((s) => s.days.filter((d) => d.day === chosen.day)) : [];
@@ -348,7 +355,7 @@ function Attendance({ courseName, today, days, rollCallPage }: { courseName: str
             setChosen(cell);
           }}
         />
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-slate-400">
+        <div className={"flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-slate-400 " + (several ? "hidden" : "")}>
           <label className="flex items-center gap-1">
             <input
               type="checkbox"
@@ -422,25 +429,35 @@ function Attendance({ courseName, today, days, rollCallPage }: { courseName: str
   );
 }
 
-/** The course's attendance over its class days, read from Roll Call through the server. */
-export default function Participation({ courseName }: { courseName: string }) {
+/** The attendance of the course, or of several courses as one, over their class days, read from Roll Call through the server. */
+export default function Participation({ courses }: { courses: string[] }) {
   const trpc = useTRPC();
   // asked for when the pane opens and when ↻ is pressed: each asking reads every class day from Roll Call
   // today as this window has it since it opened or last read: ↻ after midnight reads the new day too
   const [today, setToday] = useState(() => isoDay(new Date()));
-  const { data, error, isFetching, refetch } = useQuery(trpc.participation.attendance.queryOptions({ courseName, today }, { staleTime: Infinity, retry: false }));
+  const reads = useQueries({ queries: courses.map((courseName) => trpc.participation.attendance.queryOptions({ courseName, today }, { staleTime: Infinity, retry: false })) });
+  const isFetching = reads.some((read) => read.isFetching);
+  // said of which course, when there are several
+  const of = (i: number) => (courses.length > 1 ? `${courses[i]}: ` : "");
+  const taken = reads.flatMap(({ data }, i) => (data?.rollCall ? [{ course: courses[i], days: data.days, page: data.page }] : []));
   return (
     <div className="px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
         <div className="font-semibold text-slate-200">Attendance</div>
-        <button className="unstyled p-1 text-slate-400 hover:text-slate-200" onClick={() => (isoDay(new Date()) === today ? refetch() : setToday(isoDay(new Date())))} disabled={isFetching} title="Read again from Roll Call" aria-label="Read again from Roll Call">
+        <button className="unstyled p-1 text-slate-400 hover:text-slate-200" onClick={() => (isoDay(new Date()) === today ? reads.forEach((read) => read.refetch()) : setToday(isoDay(new Date())))} disabled={isFetching} title="Read again from Roll Call" aria-label="Read again from Roll Call">
           {isFetching ? <Spinner /> : <ReloadIcon />}
         </button>
         {isFetching && <span className="text-slate-500">Reading Roll Call…</span>}
       </div>
-      {error && <p className="text-rose-300">{error.message}</p>}
-      {data && !data.rollCall && <p className="text-slate-500">This course has no Roll Call Attendance assignment in Canvas.</p>}
-      {data?.rollCall && <Attendance courseName={courseName} today={today} days={data.days} rollCallPage={data.page} />}
+      {reads.map(({ data, error }, i) => (
+        <Fragment key={courses[i]}>
+          {error && <p className="text-rose-300">{of(i) + error.message}</p>}
+          {data && !data.rollCall && <p className="text-slate-500">{of(i)}This course has no Roll Call Attendance assignment in Canvas.</p>}
+        </Fragment>
+      ))}
+      {/* several courses show once all have been read: one chart, not one that grows */}
+      {taken.length === 1 && reads.every((read) => !read.isPending) && <Attendance courses={[taken[0].course]} today={today} days={taken[0].days} rollCallPage={taken[0].page} />}
+      {taken.length > 1 && reads.every((read) => !read.isPending) && <Attendance courses={taken.map((read) => read.course)} today={today} days={together(taken)} />}
     </div>
   );
 }

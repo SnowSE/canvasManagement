@@ -37,7 +37,7 @@ import { CourseNavigation } from "../CourseNavigation";
 export function CourseFrame({ children }: { children: ReactNode }) {
   const { courseName } = useCourseContext();
   const { data: settings } = useLocalCourseSettingsQuery();
-  const urlItem = useCurrentItem();
+  const urlItem = useCurrentItem(courseName);
   const onCoursePage = useMatches().some((m) => m.routeId === "/course/$courseName/");
   const item = useMemo((): CurrentItem | undefined => {
     if (urlItem || !onCoursePage) return urlItem;

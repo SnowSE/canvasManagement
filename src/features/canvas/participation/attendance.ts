@@ -186,3 +186,26 @@ export function chosenAfterMark(chosen: Cell | undefined, sent: Cell, ids: strin
 
 /** Whether a mark for `day` asks for a past day by name: only with past days unlocked (see markRefusal), never for today. */
 export const asksPastDay = (day: string, today: string, pastUnlocked: boolean) => pastUnlocked && day !== today;
+
+/** A student of one course among several shown together: the same person in two courses is two students. */
+export const studentIn = (course: string, id: string | number) => `${course}/${id}`;
+
+/**
+ * Several courses' attendance as one: every class day any of them had, in
+ * order, each holding the students of the courses that met that day (see studentIn).
+ */
+export function together(courses: { course: string; days: DayAttendance[] }[]): DayAttendance[] {
+  const byDay = new Map<string, DayAttendance>();
+  for (const { course, days } of courses)
+    for (const { day, marks, badges, unmarked } of days) {
+      const all = byDay.get(day) ?? { day, marks: {}, badges: {}, unmarked: [] };
+      const named = <T,>(by: Record<string, T> = {}) => Object.fromEntries(Object.entries(by).map(([id, value]) => [studentIn(course, id), value]));
+      byDay.set(day, {
+        day,
+        marks: { ...all.marks, ...named(marks) },
+        badges: { ...all.badges, ...named(badges) },
+        unmarked: [...(all.unmarked ?? []), ...(unmarked ?? []).map((id) => studentIn(course, id))],
+      });
+    }
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}

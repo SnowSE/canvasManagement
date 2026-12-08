@@ -32,7 +32,7 @@ import { ItemInDay } from "../calendar/day/itemInDay/ItemInDay";
 import { useItemSyncStatus } from "../calendar/day/useItemSyncStatus";
 import { arrangeItems } from "../itemKindRules";
 import { useModuleSelection } from "./bulk/moduleSelection";
-import { kindsOf, matches, noFilter, passesContents, searchContents } from "./bulk/rules";
+import { kindsOf, matches, moduleKey, noFilter, passesContents, searchContents } from "./bulk/rules";
 
 type ModuleItem = { type: ItemKind; item: IModuleItem };
 
@@ -97,7 +97,7 @@ export default function ExpandableModule({
   // with nothing to show is hidden
   const kinds = ({ type, item }: ModuleItem) => kindsOf(statusOf(type, item, moduleName));
   const shownItems = everyItem.filter((i) => matches(selection.filter, { type: i.type, kinds: kinds(i), ...searchOf(i) }));
-  const shownRefs = shownItems.map(({ type, item }) => ({ type, item, moduleName }));
+  const shownRefs = shownItems.map(({ type, item }) => ({ courseName, type, item, moduleName }));
   // nothing is counted until Canvas has answered, so no count changes later
   const statusKinds = ready
     ? [
@@ -112,19 +112,20 @@ export default function ExpandableModule({
     : 0;
   const { report, forget } = selection;
   // deleted or renamed, the module's part of the list goes, and its counts with it
-  useEffect(() => () => forget(moduleName), [forget, moduleName]);
+  const listed = moduleKey(courseName, moduleName);
+  useEffect(() => () => forget(listed), [forget, listed]);
   const reported = shownRefs.map((r) => r.type + r.item.name).join("\n") + statusKinds.join(",") + everyItem.map((i) => i.type).join(",") + nameQuery + "\n" + contentsQuery + selection.contentsAsked;
   useEffect(() => {
     // while Canvas's modules are re-read an item's module isn't compared (see useMarkdownItemStatusOf):
     // the statuses then are a guess, and reporting them would uncheck what a status filter hides for a moment
     if (!ready || canvasModulesRefetching) return;
-    report(moduleName, shownRefs, statusKinds, everyItem.map((i) => i.type), {
+    report(listed, shownRefs, statusKinds, everyItem.map((i) => i.type), {
       name: everyItem.filter((i) => matchesName(i.item.name)).length,
       contents: everyItem.filter(matchesContents).length,
     });
     // the refs change whenever reported does
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report, moduleName, reported, ready, canvasModulesRefetching]);
+  }, [report, listed, reported, ready, canvasModulesRefetching]);
 
   const shownArranged = arrangeItems(shownItems, itemKinds);
   const groupedItems = shownArranged.dated.reduce(
@@ -170,7 +171,7 @@ export default function ExpandableModule({
   // an item's row: its checkbox, and the item as the calendar shows it
   const itemRow = ({ type, item }: ModuleItem) => {
     const status = statusOf(type, item, moduleName);
-    const ref = { type, item, moduleName };
+    const ref = { courseName, type, item, moduleName };
     return (
       <div
         key={item.name + type}

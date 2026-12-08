@@ -1,5 +1,5 @@
 "use client";
-import { ComponentType, memo, ReactNode, useEffect } from "react";
+import { ComponentType, memo, ReactNode, Suspense, useEffect } from "react";
 import { CurrentItem } from "../currentItem";
 import { itemKinds } from "../itemKinds";
 import { itemKindViews } from "../itemKindViews";
@@ -31,6 +31,7 @@ import ImportFromCanvas from "../import/ImportFromCanvas";
 import ErrorLogPage from "@/app/errors/ErrorLogPage";
 import { ItemHistory } from "../modules/[moduleName]/history/ItemHistory";
 import Participation from "../participation/Participation";
+import { useShownCourses } from "../context/wholeTerm";
 import { CourseHelp } from "@/components/editor/help/CourseHelp";
 
 /** What a pane's content can read: the course and the item open (the url's, or the course page's lecture of the day). */
@@ -73,6 +74,12 @@ const notAnItem = <PaneNote>This applies to an assignment, quiz or page; open on
 // its own boundary: the course list and today's lectures fetch, and a
 // suspension with no boundary in the pane would climb to the route and
 // remount the whole frame
+/** Attendance for the course, or for every course of its term (see wholeTerm) as one. */
+function TermParticipation({ courseName }: { courseName: string }) {
+  const courses = useShownCourses(courseName);
+  return <Participation key={courses.join("\n")} courses={courses} />;
+}
+
 const Home = memo(function Home() {
   return (
     <SuspenseAndErrorHandling>
@@ -93,10 +100,10 @@ const Calendar = memo(function Calendar({ courseName }: PaneContext) {
 }, sameCourse);
 // its own boundary, like Home: it fetches when it mounts, and a suspension
 // with no boundary in the pane climbs to the route and remounts the whole frame
-const Modules = memo(function Modules({ courseName }: PaneContext) {
+const Modules = memo(function Modules() {
   return (
     <SuspenseAndErrorHandling>
-      <ModulesContent key={courseName} />
+      <ModulesContent />
     </SuspenseAndErrorHandling>
   );
 }, sameCourse);
@@ -320,7 +327,9 @@ export const coursePanes: CoursePane[] = [
     Content: memo(function ParticipationPane({ courseName }: PaneContext) {
       return (
         <ClientOnly>
-          <Participation key={courseName} courseName={courseName} />
+          <Suspense>
+            <TermParticipation courseName={courseName} />
+          </Suspense>
         </ClientOnly>
       );
     }, sameCourse),

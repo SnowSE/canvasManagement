@@ -12,7 +12,7 @@ import {
   getDateOnlyMarkdownString,
 } from "@/features/local/utils/timeUtils";
 import { Dispatch, SetStateAction, useCallback, DragEvent } from "react";
-import { DraggableItem } from "./draggingContext";
+import { DraggableItem, dropped } from "./draggingContext";
 import { movedToDay } from "./shiftDays";
 import { useSaveMovedItem } from "./useSaveMovedItem";
 import { itemKinds } from "../../itemKinds";
@@ -39,9 +39,9 @@ export function useItemDropOnDay({
 
   return useCallback(
     (e: DragEvent, day: string) => {
-      const rawData = e.dataTransfer.getData("draggableItem");
-      if (!rawData) return;
-      const itemBeingDragged: DraggableItem = JSON.parse(rawData);
+      const carried = dropped(e.dataTransfer.getData("draggableItem"), courseName);
+      if (!carried) return setIsDragging(false);
+      const itemBeingDragged: DraggableItem = carried;
 
       const { type, sourceModuleName } = itemBeingDragged;
       if (type === "lecture") updateLecture(getDateWithDefaultDueTime());
