@@ -49,8 +49,9 @@ export const plainly: Send = (url, { method = "GET", headers, body }) =>
 /** A signed-in Roll Call: its cookie, the section it opened on, and its page's token, which Roll Call asks for with any change (see rollCallMarking). */
 export type RollCallSession = { sectionId: string; cookie: string; csrfToken?: string };
 
-const stopped = (url: URL, status?: number) =>
-  new Error(`Roll Call sign-in stopped at ${url.host}${url.pathname}${status ? ` (${status})` : ""}`);
+/** Where a sign-in stopped: the host and path, with no query and no long piece of the path (either could be a token). */
+export const stopped = (url: URL, status?: number) =>
+  new Error(`Roll Call sign-in stopped at ${url.host}${url.pathname.replace(/[^/]{24,}/g, "…")}${status ? ` (${status})` : ""}`);
 
 /** Each site's cookies, given back to that site only. */
 function cookieJar() {
@@ -90,10 +91,11 @@ const attribute = (tag: string, name: string) =>
 
 /** The launch form Canvas signed, when it is Roll Call's. */
 function launchForm(html: string) {
-  const form = /<form[^>]*>/.exec(html)?.[0];
-  if (!form || attribute(form, "action") !== launchAction) return undefined;
+  // the first form and its own fields: nothing else on the page is sent on
+  const [whole, form] = /(<form[^>]*>)[\s\S]*?<\/form>/.exec(html) ?? [];
+  if (!whole || !form || attribute(form, "action") !== launchAction) return undefined;
   const fields = new URLSearchParams();
-  for (const [input] of html.matchAll(/<input[^>]*>/g)) {
+  for (const [input] of whole.matchAll(/<input[^>]*>/g)) {
     const name = attribute(input, "name");
     if (name) fields.append(name, attribute(input, "value") ?? "");
   }

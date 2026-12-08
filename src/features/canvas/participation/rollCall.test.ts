@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { openRollCall, readBadges, readMarks, Send } from "./rollCall";
+import { openRollCall, readBadges, readMarks, Send, stopped } from "./rollCall";
 
 // the hops of a launch, as Canvas and Roll Call answered them (invented ids)
 const canvas = "https://snow.instructure.com";
@@ -121,5 +121,21 @@ describe("readBadges", () => {
     const { calls, send } = wire({});
     await expect(readBadges(session, 7001, "100202&x=1", "2026-09-02", send)).rejects.toThrow("not a student's day");
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("what a sign-in sends on, and what it says when it stops", () => {
+  it("posts the launch form's own fields, and nothing else on Canvas's page", async () => {
+    const { calls, send } = launch({
+      [`GET ${launchUrl}`]: () => page(`<input name="outside_before" value="x">${launchPage(`${rollCall}/launch`)}<input name="authenticity_token" value="canvas-secret">`),
+    });
+    await openRollCall(launchUrl, send).catch(() => undefined);
+    const posted = calls.find((call) => call.method === "POST")?.body ?? "";
+    expect(posted).toContain("oauth_nonce=n1");
+    expect(posted).not.toMatch(/outside_before|authenticity_token|canvas-secret/);
+  });
+  it("names the host and path where it stopped, without the query or a long piece of the path", () => {
+    const at = new URL(`${canvas}/login/session_token/0123456789abcdef0123456789abcdef/next?verifier=secret`);
+    expect(stopped(at, 403).message).toBe("Roll Call sign-in stopped at snow.instructure.com/login/session_token/…/next (403)");
   });
 });

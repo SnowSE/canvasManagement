@@ -130,6 +130,8 @@ const hostOf = (url: string | undefined) => (url && URL.canParse(url) ? new URL(
 async function rollCallLaunchUrl(canvasCourseId: number) {
   // under the walkthrough's fake Canvas nothing may reach the real sites
   if (process.env.CANVAS_FAKE_URL) return undefined;
+  // it goes into an address asked of Canvas with the token
+  if (!Number.isInteger(canvasCourseId)) return undefined;
   const assignments = await canvasAssignmentService.getAll(canvasCourseId);
   const rollCall = assignments.find((a) => hostOf(a.external_tool_tag_attributes?.url) === rollCallHost);
   if (!rollCall) return undefined;

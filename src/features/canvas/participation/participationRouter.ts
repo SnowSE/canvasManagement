@@ -39,7 +39,9 @@ export const participationRouter = router({
         attendance: z.enum(attendanceStatuses).nullable(),
         // absent, with the badge that says the absence was arranged beforehand
         prearranged: z.boolean(),
-      }),
+      })
+        // refused here, before anything is asked of Roll Call
+        .refine((mark) => !mark.prearranged || mark.attendance === "absent", "only an absence can be prearranged"),
     )
     .mutation(async ({ input: { courseName, today, day, pastDay, studentId, attendance, prearranged } }) => {
       // the browser's today can trail the server's by its time zone, never by more than a day
