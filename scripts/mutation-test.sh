@@ -8,6 +8,9 @@
 #   scripts/mutation-test.sh src/services/listTable.ts src/services/listTable.test.ts
 #
 # The report is printed, and written to reports/mutation/mutation.html.
+# Stryker copies the project to try each mutant: the package store, the build
+# and the handouts are left out (the store's links stop the copy, and none is
+# needed to run the tests).
 set -e
 cd "$(dirname "$0")/.."
 mutate="${1:-src/components/panes/cascade.ts}"
@@ -16,6 +19,7 @@ tests="${2:-${mutate%.ts}.test.ts}"
 # (typescript, which Stryker reads the tsconfig with, is the project's own too)
 cat > .stryker.json <<JSON
 { "mutate": ["$mutate"], "testRunner": "command", "commandRunner": { "command": "./node_modules/.bin/vitest run $tests" },
+  "ignorePatterns": [".pnpm-store", ".output", "docs", "reports"],
   "reporters": ["clear-text", "html", "progress-append-only"], "concurrency": 4, "cleanTempDir": "always" }
 JSON
 trap 'rm -f .stryker.json' EXIT

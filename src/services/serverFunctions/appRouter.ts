@@ -14,6 +14,7 @@ import { courseRouter } from "@/features/local/course/courseRouter";
 import { classroom50Router } from "@/features/local/classroom50/classroom50Router";
 import { versionRouter } from "@/features/local/version/versionRouter";
 import { rosterRouter } from "@/features/canvas/roster/rosterRouter";
+import { participationRouter } from "@/features/canvas/participation/participationRouter";
 import { errorLogRouter } from "@/features/local/errorLog/errorLogRouter";
 import { gitRouter } from "@/features/local/git/gitRouter";
 import { networkRouter } from "@/features/local/network/networkExposure";
@@ -33,6 +34,7 @@ export const trpcAppRouter = router({
   classroom50: classroom50Router,
   version: versionRouter,
   roster: rosterRouter,
+  participation: participationRouter,
   errorLog: errorLogRouter,
   git: gitRouter,
   network: networkRouter,
