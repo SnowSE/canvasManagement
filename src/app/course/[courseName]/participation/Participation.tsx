@@ -1,11 +1,15 @@
 "use client";
-import { Fragment, MouseEvent, useState } from "react";
+import { Fragment, MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { Spinner } from "@/components/Spinner";
 import { ReloadIcon } from "@/components/icons/ActionIcons";
+import { useLocalCourseSettingsQuery } from "@/features/local/course/localCoursesHooks";
+import { canvasAssignmentKeys, useCanvasAssignmentsQuery } from "@/features/canvas/hooks/canvasAssignmentHooks";
+import { CanvasAssignment } from "@/features/canvas/models/assignments/canvasAssignment";
 import {
   arranged,
+  asksAgainIn,
   asksPastDay,
   AttendancePoint,
   Cell,
@@ -19,6 +23,7 @@ import {
   plotted,
   prearrangedBadge,
   picked as pickedOf,
+  rollCallAmong,
   pickAt,
   Picking,
   pointAt,
@@ -42,8 +47,9 @@ const said = ({ day, present, late, absent }: AttendancePoint) =>
 const kinds = {
   present: { letter: "·", text: "text-slate-600", stroke: "", label: "here" },
   late: { letter: "L", text: "text-amber-400", stroke: "stroke-amber-400", label: "late" },
-  absent: { letter: "A", text: "text-rose-400", stroke: "stroke-rose-400", label: "absent" },
-  arranged: { letter: "E", text: "text-violet-400", stroke: "stroke-violet-400", label: "absent, arranged" },
+  // Roll Call's "absent" is said as missing here, and its ABSENT - PREARRANGED badge as communicated before missing
+  absent: { letter: "M", text: "text-rose-400", stroke: "stroke-rose-400", label: "missing" },
+  arranged: { letter: "C", text: "text-violet-400", stroke: "stroke-violet-400", label: "communicated before missing" },
 };
 const kindOf = (day: StudentDay) => (day.mark ? kinds[arranged(day) ? "arranged" : day.mark] : undefined);
 const dayNote = (day: StudentDay) => `${dayName(day.day)}: ${kindOf(day)?.label ?? "not marked"}${day.badges.length ? ` (${day.badges.join(", ")})` : ""}`;
@@ -141,18 +147,26 @@ type TableProps = {
   onPick: (id: string) => void;
   /** The days whose marks can be changed just now (none unless editing is on), the cell chosen for changing, and choosing one. */
   editable: (day: string) => boolean;
+  /** Today, whose column is lit. */
+  today: string;
   chosen?: Cell;
   onChoose: (cell: Cell) => void;
 };
 
-function AttendanceTable({ students, name, email, pickedId, onPoint, onPick, editable, chosen, onChoose }: TableProps) {
+function AttendanceTable({ students, name, email, pickedId, onPoint, onPick, editable, today, chosen, onChoose }: TableProps) {
   const days = students[0]?.days ?? [];
   // the name stays put while the days scroll under it, so it carries its own background: the row's, when the row is lit
   const sticky = (lit: boolean) => `sticky left-0 ${lit ? "bg-slate-800 text-slate-100" : "bg-slate-900 text-slate-300"}`;
   const cell = "border-0! py-0.5!";
+  // opened on the most recent days, where attendance is taken; and again only when a class day is added,
+  // not when a mark or an option changes
+  const table = useRef<HTMLTableElement>(null);
+  useLayoutEffect(() => {
+    if (table.current) table.current.scrollLeft = table.current.scrollWidth;
+  }, [days.length]);
   return (
     // the app's tables (globals.css) scroll sideways themselves, and are roomier and ruled: undone here, cell by cell
-    <table className="border-0! text-xs whitespace-nowrap" onMouseLeave={() => onPoint(undefined)}>
+    <table ref={table} className="border-0! text-xs whitespace-nowrap" onMouseLeave={() => onPoint(undefined)}>
         <thead className="text-xs!">
           <tr className="text-slate-500">
             <th className={`${sticky(false)} ${cell} px-2! text-left font-normal text-slate-500!`}>Student</th>
@@ -162,7 +176,7 @@ function AttendanceTable({ students, name, email, pickedId, onPoint, onPick, edi
               </th>
             ))}
             {days.map(({ day }, i) => (
-              <th key={day} className={`${cell} w-5 min-w-5 px-0! text-center align-bottom font-normal ${editable(day) ? "bg-slate-800 text-slate-200" : ""}`} title={dayName(day)}>
+              <th key={day} className={`${cell} w-5 min-w-5 px-0! text-center align-bottom font-normal ${day === today ? "bg-slate-800 text-slate-200" : ""}`} title={dayName(day)}>
                 {startsMonth(days, i) && <div className="text-left">{monthName(day)}</div>}
                 {dateOf(day).getDate()}
               </th>
@@ -182,7 +196,7 @@ function AttendanceTable({ students, name, email, pickedId, onPoint, onPick, edi
               return (
                 <td
                   key={day}
-                  className={`${cell} px-0! text-center text-slate-400 ${canChange ? "cursor-pointer bg-slate-800 hover:outline hover:outline-sky-400" : ""} ${isChosen ? "outline outline-2 outline-sky-400" : ""}`}
+                  className={`${cell} px-0! text-center text-slate-400 ${canChange ? "cursor-pointer hover:outline hover:outline-sky-400" : ""} ${day === today ? "bg-slate-800" : ""} ${isChosen ? "outline outline-2 outline-sky-400" : ""}`}
                   title={marked ? `${dayName(day)}: ${here} of ${marked} here` : `${dayName(day)}: not marked`}
                   onClick={canChange ? () => onChoose({ studentId: null, day }) : undefined}
                 >
@@ -215,7 +229,7 @@ function AttendanceTable({ students, name, email, pickedId, onPoint, onPick, edi
                 return (
                   <td
                     key={day.day}
-                    className={`${cell} px-0! text-center ${kindOf(day)?.text ?? ""} ${canChange ? "bg-slate-800 hover:outline hover:outline-sky-400" : ""} ${isChosen ? "outline outline-2 outline-sky-400" : ""}`}
+                    className={`${cell} px-0! text-center ${kindOf(day)?.text ?? ""} ${canChange ? "hover:outline hover:outline-sky-400" : ""} ${day.day === today ? "bg-slate-800" : ""} ${isChosen ? "outline outline-2 outline-sky-400" : ""}`}
                     title={dayNote(day)}
                     onClick={
                       canChange
@@ -242,31 +256,29 @@ function AttendanceTable({ students, name, email, pickedId, onPoint, onPick, edi
 const choices = [
   { attendance: "present", prearranged: false, label: "Here" },
   { attendance: "late", prearranged: false, label: "Late" },
-  { attendance: "absent", prearranged: false, label: "Absent" },
+  { attendance: "absent", prearranged: false, label: "Missing" },
   // absent, with Roll Call's badge that says it was arranged beforehand
-  { attendance: "absent", prearranged: true, label: "Prearranged" },
+  { attendance: "absent", prearranged: true, label: "Communicated Before Missing" },
   { attendance: null, prearranged: false, label: "Not marked" },
 ] as const;
 
 /** One course's attendance, where marks can be changed, or several courses' as one (see together), which only shows. */
-function Attendance({ courses, today, days, rollCallPage }: { courses: string[]; today: string; days: DayAttendance[]; rollCallPage?: string }) {
+function Attendance({ courses, today, days, rollCallPage, setUp, onDeleted, ...wanting }: { courses: string[]; today: string; days: DayAttendance[]; rollCallPage?: string; setUp?: boolean; onDeleted: () => void } & Wanting) {
   const [courseName, ...others] = courses;
   const several = others.length > 0;
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  // Changing marks: off until asked for, today's class only until past days are unlocked too,
-  // and a change is a cell chosen and then a mark chosen for it. Nothing shows as changed
-  // until Roll Call has answered with the day as it then is.
-  const [editing, setEditing] = useState(false);
-  const [pastUnlocked, setPastUnlocked] = useState(false);
+  const canvasId = useLocalCourseSettingsQuery().data.canvasId;
+  // Changing marks: a cell chosen and then a mark chosen for it, two clicks, on any class day so far
+  // (a past day says that it is one). Nothing shows as changed until Roll Call has answered with the
+  // day as it then is. Several courses shown as one only show.
   const [chosen, setChosen] = useState<Cell>();
   // taking a day's attendance down the column: a saved mark moves on to the next student
   const [movesOn, setMovesOn] = useState(true);
   // a mark for everyone that would change marks already taken is asked for twice: the button, then the button again
   const [confirming, setConfirming] = useState<string>();
-  // today by the clock now, not as it was when the window opened: left open overnight, yesterday is a past day
-  const editable = (day: string) => editing && (day === isoDay(new Date()) || pastUnlocked);
-  const attendanceKey = trpc.participation.attendance.queryKey({ courseName, today });
+  const editable = () => !several;
+  const attendanceKey = trpc.participation.attendance.queryKey({ courseName, today, ...(setUp && { setUp }) });
   const mark = useMutation(
     trpc.participation.mark.mutationOptions({
       onSuccess: async (day, sent) => {
@@ -274,6 +286,11 @@ function Attendance({ courses, today, days, rollCallPage }: { courses: string[];
         await queryClient.cancelQueries({ queryKey: attendanceKey });
         queryClient.setQueryData(attendanceKey, (was) => was && { ...was, days: was.days.map((d) => (d.day === day.day ? day : d)) });
         setConfirming(undefined);
+        // no assignment known yet: Roll Call makes it a few seconds after the first mark, and Canvas's list is read again for it
+        const listed = canvasAssignmentKeys.assignments(canvasId);
+        const unknown = () => !rollCallAmong(queryClient.getQueryData<CanvasAssignment[]>(listed) ?? []);
+        // usually within seconds; after its assignment was deleted, a couple of minutes
+        if (unknown()) for (const seconds of [6, 30, 90, 180]) setTimeout(() => unknown() && queryClient.invalidateQueries({ queryKey: listed }), seconds * 1000);
         setChosen((was) => chosenAfterMark(was, sent, students.map((s) => s.id), movesOn));
       },
       // the change may or may not have reached Roll Call: read again what it has
@@ -319,9 +336,9 @@ function Attendance({ courses, today, days, rollCallPage }: { courses: string[];
           <input type="checkbox" checked={named} onChange={(e) => setNamed(e.target.checked)} /> Names
         </label>
       </div>
-      <AttendanceChart line={smoothed(daily, span, lateDiscount / 100)} students={students} picked={students.find((s) => s.id === pickedId)} onPoint={setPointed} onPick={keep} />
+      <AttendanceChart line={smoothed(daily, span, lateDiscount / 100)} students={students} picked={students.find((s) => s.id === (pickedId ?? chosen?.studentId))} onPoint={setPointed} onPick={keep} />
       <p className="text-slate-500">
-        The class in blue, each student in grey; a line turns amber, red or violet for as much of each stretch as its days were late, absent or absent by arrangement. Attendance taken on {marked} of {daily.length} class days so far. Days with no attendance taken are left out.
+        The class in blue, each student in grey; a line turns amber, red or violet for as much of each stretch as its days were late, missing or communicated before missing. Attendance taken on {marked} of {daily.length} class days so far. Days with no attendance taken are left out.
       </p>
       <details className="mt-3" open>
         <summary className="cursor-pointer text-slate-300">Students ({students.length})</summary>
@@ -346,6 +363,7 @@ function Attendance({ courses, today, days, rollCallPage }: { courses: string[];
           onPoint={setPointed}
           onPick={keep}
           editable={editable}
+          today={today}
           chosen={chosen}
           onChoose={(cell) => {
             // not while a mark is saving: its cell stays chosen until Roll Call has answered
@@ -355,55 +373,33 @@ function Attendance({ courses, today, days, rollCallPage }: { courses: string[];
             setChosen(cell);
           }}
         />
-        <div className={"flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-slate-400 " + (several ? "hidden" : "")}>
-          <label className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={editing}
-              onChange={(e) => {
-                setEditing(e.target.checked);
-                setPastUnlocked(false);
-                setChosen(undefined);
-              }}
-            />
-            Change attendance
-          </label>
-          {editing && (
+        {!several && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-slate-400">
+            <span className="text-slate-500">Click a cell, then the mark. Changes go to Roll Call and the Canvas grade.</span>
             <label className="flex items-center gap-1">
               <input type="checkbox" checked={movesOn} onChange={(e) => setMovesOn(e.target.checked)} /> Go to the next student after each mark
             </label>
-          )}
-          {editing && (
-            <label className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={pastUnlocked}
-                onChange={(e) => {
-                  setPastUnlocked(e.target.checked);
-                  setChosen(undefined);
-                }}
-              />
-              Unlock past days
-            </label>
-          )}
-          {editing && <span className="text-slate-500">{days.some((d) => d.day === isoDay(new Date())) ? "Click a cell in today's column, then the mark." : "No class today: nothing can be changed unless past days are unlocked."} Changes go to Roll Call and the Canvas grade.</span>}
-        </div>
-        {chosen && chosenDays.length > 0 && editable(chosen.day) && (
+            <RollCallAssignment courseName={courseName} onDeleted={onDeleted} {...wanting} />
+          </div>
+        )}
+        {chosen && chosenDays.length > 0 && editable() && (
           <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-sky-800 px-2 py-1">
             {choices.map(({ attendance, prearranged, label }) => {
               const one = chosen.studentId === null ? undefined : chosenDays[0];
               const overwritten = one ? 0 : marksOverwritten(chosenDays, attendance, prearranged);
+              // the mark the student has already: nothing to send, but going down the column it still moves on
+              const already = !!one && (one.mark ?? null) === attendance && one.badges.includes(prearrangedBadge) === prearranged;
               return (
                 <button
                   key={label}
-                  className="px-2 py-0.5 text-sm"
-                  disabled={mark.isPending || (one && (one.mark ?? null) === attendance && one.badges.includes(prearrangedBadge) === prearranged)}
+                  className={"px-2 py-0.5 text-sm " + (already ? "ring-1 ring-sky-400" : "")}
+                  title={already ? "The mark as it is" + (movesOn ? ": click to leave it and go to the next student" : "") : undefined}
+                  disabled={mark.isPending || (already && !movesOn)}
                   onClick={() => {
-                    // the day may have turned since this was drawn: what is no longer open to change is let go, not sent
-                    if (!editable(chosen.day)) return setChosen(undefined);
+                    if (already) return setChosen((was) => chosenAfterMark(was, chosen, students.map((s) => s.id), movesOn));
                     if (overwritten && confirming !== label) return setConfirming(label);
                     const now = isoDay(new Date());
-                    mark.mutate({ courseName, today: now, day: chosen.day, pastDay: asksPastDay(chosen.day, now, pastUnlocked), studentId: chosen.studentId, attendance, prearranged });
+                    mark.mutate({ courseName, today: now, day: chosen.day, pastDay: asksPastDay(chosen.day, now), ...(setUp && { setUp }), studentId: chosen.studentId, attendance, prearranged });
                   }}
                 >
                   {confirming === label ? `${label}: change ${overwritten} marks already taken` : label}
@@ -429,13 +425,161 @@ function Attendance({ courses, today, days, rollCallPage }: { courses: string[];
   );
 }
 
+/**
+ * Roll Call's assignment in Canvas: the category (assignment group) it counts in, what it is worth, and deleting it.
+ * Roll Call makes the assignment when the first mark is saved, in the course's first category and worth 100:
+ * a category or points chosen before then are kept by the pane (`wanted`) and sent once the assignment is there.
+ */
+type Wanted = { groupName?: string; points?: number };
+type Wanting = { wanted: Wanted; setWanted: (change: (was: Wanted) => Wanted) => void };
+
+function RollCallAssignment({ courseName, onDeleted, wanted, setWanted }: { courseName: string; onDeleted: () => void } & Wanting) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const { data: settings } = useLocalCourseSettingsQuery();
+  const assignments = useCanvasAssignmentsQuery();
+  const its = rollCallAmong(assignments.data ?? []);
+  const groups = settings.assignmentGroups.filter((group) => group.canvasId !== undefined);
+  const now = groups.find((group) => group.canvasId === its?.assignment_group_id);
+  // the list of Canvas's assignments is read again: it says how the assignment now is
+  const reread = { onSettled: () => queryClient.invalidateQueries({ queryKey: canvasAssignmentKeys.assignments(settings.canvasId) }) };
+  const move = useMutation(trpc.participation.setCategory.mutationOptions(reread));
+  const worth = useMutation(trpc.participation.setPoints.mutationOptions(reread));
+  const remove = useMutation(trpc.participation.removeAssignment.mutationOptions({
+      ...reread,
+      onSuccess: () => {
+        // gone from the list at once: the list read again (reread) then agrees
+        queryClient.setQueryData<CanvasAssignment[]>(canvasAssignmentKeys.assignments(settings.canvasId), (was) => was?.filter((a) => a.id !== its?.id));
+        setDeleting(false);
+        onDeleted();
+      },
+    }),
+  );
+  // deleting takes the grades with it: asked for twice
+  const [deleting, setDeleting] = useState(false);
+  const made = its?.id;
+  useEffect(() => {
+    if (made === undefined) return;
+    if (wanted.groupName !== undefined) move.mutate({ courseName, groupName: wanted.groupName }, { onSettled: () => setWanted((was) => ({ ...was, groupName: undefined })) });
+    if (wanted.points !== undefined) worth.mutate({ courseName, points: wanted.points }, { onSettled: () => setWanted((was) => ({ ...was, points: undefined })) });
+    // only when the assignment appears
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [made]);
+  if (settings.name !== courseName) return null;
+  const error = move.error ?? worth.error ?? remove.error;
+  return (
+    <>
+      {groups.length > 0 && (
+        <label className="flex items-center gap-1" title="The category Roll Call's assignment counts in. Roll Call makes the assignment when the first mark is saved.">
+          Category
+          <select
+            value={move.variables?.groupName ?? now?.name ?? wanted.groupName ?? ""}
+            disabled={move.isPending}
+            onChange={(e) => (its ? move.mutate({ courseName, groupName: e.target.value }) : setWanted((was) => ({ ...was, groupName: e.target.value })))}
+          >
+            {!now && <option value="">{assignments.isFetching ? "…" : its ? "not set" : "Roll Call's choice"}</option>}
+            {groups.map((group) => (
+              <option key={group.id}>{group.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="flex items-center gap-1" title="What Roll Call's assignment is worth in Canvas (100 unless changed). A student's grade is out of the new points from their next mark on.">
+        Points
+        <input
+          // drawn again with Canvas's value once that has changed
+          key={its?.points_possible ?? "none"}
+          type="number"
+          min={0}
+          className="w-16"
+          defaultValue={its?.points_possible ?? wanted.points ?? 100}
+          disabled={worth.isPending}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          onBlur={(e) => {
+            const points = e.target.valueAsNumber;
+            const now = its?.points_possible ?? wanted.points ?? 100;
+            if (!Number.isFinite(points) || points < 0) e.target.value = String(now);
+            else if (!its) setWanted((was) => ({ ...was, points }));
+            else if (points !== now) worth.mutate({ courseName, points });
+          }}
+        />
+      </label>
+      
+      {its && (
+        <>
+          {deleting ? (
+            <span className="flex items-center gap-2 text-rose-300">
+              Delete Roll Call&rsquo;s assignment from Canvas, and the grades on it?
+              <button className="unstyled underline" disabled={remove.isPending} onClick={() => remove.mutate({ courseName })}>
+                {remove.isPending ? "Deleting…" : "Delete"}
+              </button>
+              <button className="unstyled underline text-slate-400" onClick={() => setDeleting(false)}>
+                Keep
+              </button>
+            </span>
+          ) : (
+            <button className="unstyled text-slate-400 underline" title="Deletes Roll Call's assignment, and the grades on it, from Canvas. The marks stay in Roll Call, which makes a new assignment at a later mark." onClick={() => setDeleting(true)}>
+              Delete assignment…
+            </button>
+          )}
+        </>
+      )}
+      {error && <span className="text-rose-300">{error.message}</span>}
+    </>
+  );
+}
+
 /** The attendance of the course, or of several courses as one, over their class days, read from Roll Call through the server. */
 export default function Participation({ courses }: { courses: string[] }) {
   const trpc = useTRPC();
   // asked for when the pane opens and when ↻ is pressed: each asking reads every class day from Roll Call
   // today as this window has it since it opened or last read: ↻ after midnight reads the new day too
   const [today, setToday] = useState(() => isoDay(new Date()));
-  const reads = useQueries({ queries: courses.map((courseName) => trpc.participation.attendance.queryOptions({ courseName, today }, { staleTime: Infinity, retry: false })) });
+  // a course whose Roll Call has no assignment yet is opened only once that is asked for here: its first mark makes the assignment
+  const [setUp, setSetUp] = useState(false);
+  // the category and points chosen for an assignment Roll Call has yet to make
+  const [wanted, setWanted] = useState<Wanted>({});
+  const wanting = { wanted, setWanted };
+  const queryClient = useQueryClient();
+  const canvasId = useLocalCourseSettingsQuery().data.canvasId;
+  // Set up attendance: the server has Roll Call make its assignment, with the category and points chosen here.
+  // Where Roll Call makes none, the course is opened all the same (setUp), for marks to be taken.
+  const settingUp = useMutation(
+    trpc.participation.setUpAttendance.mutationOptions({
+      onSuccess: ({ made }) => {
+        if (!made) return setSetUp(true);
+        setSetUp(false);
+        setWanted({});
+        void queryClient.invalidateQueries({ queryKey: canvasAssignmentKeys.assignments(canvasId) });
+        void queryClient.invalidateQueries({ queryKey: trpc.participation.attendance.queryKey({ courseName: courses[0], today }) });
+      },
+    }),
+  );
+  // Roll Call holds on to an assignment deleted from Canvas for some twenty minutes, and makes no other meanwhile:
+  // asked again every few minutes, while this pane is open, until it has
+  const waiting = settingUp.data?.made === false && setUp && !settingUp.isPending;
+  const askAgain = settingUp.mutate;
+  const course = courses[0];
+  // how many times it has been asked again since the last click
+  const [askedAgain, setAskedAgain] = useState(0);
+  const pause = waiting ? asksAgainIn(askedAgain) : undefined;
+  useEffect(() => {
+    if (pause === undefined) return;
+    const timer = setTimeout(() => {
+      setAskedAgain((n) => n + 1);
+      askAgain({ courseName: course, ...wanted });
+    }, pause);
+    return () => clearTimeout(timer);
+  }, [pause, askAgain, course, wanted]);
+  // its assignment deleted, the course is one with no attendance again
+  const onDeleted = () => {
+    const asked = { courseName: courses[0], today };
+    setSetUp(false);
+    // said at once, not after Roll Call has been read again; a later setting up reads afresh
+    queryClient.removeQueries({ queryKey: trpc.participation.attendance.queryKey({ ...asked, setUp: true }) });
+    queryClient.setQueryData(trpc.participation.attendance.queryKey(asked), { rollCall: false, days: [] });
+  };
+  const reads = useQueries({ queries: courses.map((courseName) => trpc.participation.attendance.queryOptions({ courseName, today, ...(setUp && { setUp }) }, { staleTime: Infinity, retry: false })) });
   const isFetching = reads.some((read) => read.isFetching);
   // said of which course, when there are several
   const of = (i: number) => (courses.length > 1 ? `${courses[i]}: ` : "");
@@ -448,16 +592,57 @@ export default function Participation({ courses }: { courses: string[] }) {
           {isFetching ? <Spinner /> : <ReloadIcon />}
         </button>
         {isFetching && <span className="text-slate-500">Reading Roll Call…</span>}
+        {settingUp.data?.made === false && setUp && (
+          <span className="text-amber-400">
+            Roll Call has made no assignment yet: after its assignment is deleted it makes none for a while. {settingUp.isPending ? "Asking again…" : pause === undefined ? "Asked for half an hour without one. " : "Asked again every three minutes, for half an hour, while this pane is open; marks can be taken meanwhile."}
+            {pause === undefined && !settingUp.isPending && (
+              <button className="unstyled underline" onClick={() => (setAskedAgain(0), askAgain({ courseName: course, ...wanted }))}>
+                Ask again
+              </button>
+            )}
+          </span>
+        )}
+        {/* an asking that failed, its own included: said here, where the course's marks now show, and asked no more by itself */}
+        {settingUp.error && setUp && (
+          <span className="text-rose-300">
+            {settingUp.error.message}{" "}
+            <button className="unstyled underline" onClick={() => (setAskedAgain(0), askAgain({ courseName: course, ...wanted }))}>
+              Ask again
+            </button>
+          </span>
+        )}
       </div>
       {reads.map(({ data, error }, i) => (
         <Fragment key={courses[i]}>
           {error && <p className="text-rose-300">{of(i) + error.message}</p>}
-          {data && !data.rollCall && <p className="text-slate-500">{of(i)}This course has no Roll Call Attendance assignment in Canvas.</p>}
+          {data && !data.rollCall && (
+            <p className="text-slate-500">
+              <span>{of(i)}This course has no Roll Call Attendance assignment in Canvas.</span>{" "}
+              {courses.length === 1 &&
+                (setUp ? (
+                  "Roll Call is not among the course's tools either."
+                ) : (
+                  <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-400">
+                    <RollCallAssignment courseName={courses[0]} onDeleted={onDeleted} {...wanting} />
+                    <button
+                      className="unstyled text-sky-400 underline"
+                      disabled={settingUp.isPending}
+                      onClick={() => (setAskedAgain(0), settingUp.mutate({ courseName: courses[0], ...wanted }))}
+                      title="Has Roll Call make its assignment in Canvas, published, with the category and points chosen here. No mark is changed: Roll Call is asked to send its grades again, which is when it makes the assignment."
+                    >
+                      Set up attendance
+                    </button>
+                    {settingUp.isPending && <span className="text-slate-500">Setting up: asking Roll Call for its assignment…</span>}
+                    {settingUp.error && <span className="text-rose-300">{settingUp.error.message}</span>}
+                  </span>
+                ))}
+            </p>
+          )}
         </Fragment>
       ))}
       {/* several courses show once all have been read: one chart, not one that grows */}
-      {taken.length === 1 && reads.every((read) => !read.isPending) && <Attendance courses={[taken[0].course]} today={today} days={taken[0].days} rollCallPage={taken[0].page} />}
-      {taken.length > 1 && reads.every((read) => !read.isPending) && <Attendance courses={taken.map((read) => read.course)} today={today} days={together(taken)} />}
+      {taken.length === 1 && reads.every((read) => !read.isPending) && <Attendance courses={[taken[0].course]} today={today} days={taken[0].days} rollCallPage={taken[0].page} setUp={setUp} onDeleted={onDeleted} {...wanting} />}
+      {taken.length > 1 && reads.every((read) => !read.isPending) && <Attendance courses={taken.map((read) => read.course)} today={today} days={together(taken)} onDeleted={() => {}} {...wanting} />}
     </div>
   );
 }

@@ -7,10 +7,10 @@
 // address carries a session token) or a body (Roll Call's carry names).
 import { request } from "node:https";
 import { baseCanvasUrl } from "@/services/urlUtils";
-import { AttendanceStatus, attendanceStatuses, Marks } from "./attendance";
+import { AttendanceStatus, attendanceStatuses, Marks, rollCallOrigin } from "./attendance";
 
 const canvasHost = new URL(baseCanvasUrl).host;
-export const rollCallOrigin = "https://rollcall.instructure.com";
+export { rollCallOrigin };
 export const rollCallHost = new URL(rollCallOrigin).host;
 const launchAction = `${rollCallOrigin}/launch`;
 
@@ -109,11 +109,14 @@ export async function openRollCall(launchUrl: string, send: Send = plainly): Pro
   if (launch.url.host !== canvasHost || launch.response.status !== 200) throw stopped(launch.url, launch.response.status);
   const form = launchForm(await launch.response.text());
   if (!form) throw new Error("Canvas's launch page has no Roll Call form");
-  const landed = await follow(send, jar, launchAction, {
+  let landed = await follow(send, jar, launchAction, {
     method: "POST",
     body: form.toString(),
     headers: { "content-type": "application/x-www-form-urlencoded" },
   });
+  // a teacher who is also a student of the course is shown the student's page: the course's own address leads to its section
+  const asStudent = landed.url.host === rollCallHost && landed.response.status === 200 && /^\/courses\/(\d+)\/students\/\d+$/.exec(landed.url.pathname);
+  if (asStudent) landed = await follow(send, jar, `${rollCallOrigin}/courses/${asStudent[1]}`, {});
   const sectionId = landed.url.host === rollCallHost && landed.response.status === 200 && /^\/sections\/(\d+)$/.exec(landed.url.pathname)?.[1];
   if (!sectionId) throw stopped(landed.url, landed.response.status);
   const csrf = /<meta[^>]*name="csrf-token"[^>]*>/.exec(await landed.response.text())?.[0];
