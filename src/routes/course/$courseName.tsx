@@ -4,6 +4,12 @@ import { Suspense, useEffect } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { warmEditor } from "@/components/editor/MonacoEditor";
 import { useAllModulesFiles } from "@/features/local/files/fileHooks";
+import { useCourseContext } from "@/app/course/[courseName]/context/courseContext";
+import { useLocalCoursesSettingsQuery } from "@/features/local/course/localCoursesHooks";
+import { termCourseNames } from "@/features/local/utils/timeUtils";
+import { readCourseAhead } from "@/features/local/modules/readAhead";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { CourseFrameWithPanes as CourseFrame } from "@/app/course/[courseName]/panes/CourseFrame";
 
 export const Route = createFileRoute("/course/$courseName")({
@@ -49,5 +55,22 @@ const WarmUp = () => {
     const id = (window.requestIdleCallback ?? setTimeout)(warmEditor);
     return () => (window.cancelIdleCallback ?? clearTimeout)(id);
   }, []);
+  // then the files of the term's other courses, one course at a time: a course of the term,
+  // or the whole term in one list, is at hand when it is asked for
+  const { courseName } = useCourseContext();
+  const { data: allSettings } = useLocalCoursesSettingsQuery();
+  const others = termCourseNames(allSettings, courseName).filter((name) => name !== courseName).join("\n");
+  const queryClient = useQueryClient();
+  const trpc = useTRPC();
+  useEffect(() => {
+    let left = false;
+    void (async () => {
+      for (const name of others ? others.split("\n") : []) if (!left) await readCourseAhead(queryClient, trpc, name).catch(() => {});
+    })();
+    return () => {
+      left = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- trpc is the app's one client
+  }, [others, queryClient]);
   return null;
 };
