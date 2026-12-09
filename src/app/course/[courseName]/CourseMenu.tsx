@@ -39,7 +39,7 @@ export function CourseMenu({ courseName }: { courseName: string }) {
 
 function CoursesByTerm({ courseName, onPick }: { courseName: string; onPick: () => void }) {
   const { data: allSettings } = useLocalCoursesSettingsQuery();
-  // another course opens on the same page: settings, import, or the calendar
+  // another course opens on the same page: settings, import, semester, or the calendar
   const view = useRouterState({ select: (s) => courseView(s.location.pathname) });
   const byStart = groupByStartDate(allSettings);
   const currentTerm = Object.keys(byStart).find((start) =>

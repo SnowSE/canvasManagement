@@ -24,7 +24,11 @@ import {
   CloseMenuOnClick,
   MobileActionsMenu,
 } from "@/components/MobileActionsMenu";
-import { getCourseImportUrl, getCourseSettingsUrl } from "@/services/urlUtils";
+import {
+  getCourseImportUrl,
+  getCourseSemesterUrl,
+  getCourseSettingsUrl,
+} from "@/services/urlUtils";
 import { useCourseContext } from "./context/courseContext";
 import ClientOnly from "@/components/ClientOnly";
 import { GitStatusButton } from "./git/GitStatusButton";
@@ -107,6 +111,13 @@ export function CourseNavigation() {
         <ClientOnly>
           <GitStatusButton />
         </ClientOnly>
+        <Link
+          className="btn"
+          to={getCourseSemesterUrl(courseName)}
+          title="The term on one page: weeks, lectures, what's due, major assignments and grading"
+        >
+          Semester
+        </Link>
         <Link className="btn" to={getCourseSettingsUrl(courseName)}>
           Course Settings
         </Link>
@@ -123,6 +134,11 @@ export function CourseNavigation() {
         <ClientOnly>
           <GitStatusButton />
         </ClientOnly>
+        <CloseMenuOnClick>
+          <Link className="btn" to={getCourseSemesterUrl(courseName)}>
+            Semester
+          </Link>
+        </CloseMenuOnClick>
         <CloseMenuOnClick>
           <Link className="btn" to={getCourseSettingsUrl(courseName)}>
             Course Settings

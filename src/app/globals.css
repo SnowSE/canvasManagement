@@ -239,3 +239,47 @@ select {
   color: #ffdcd7 !important;
   background-color: #67060c !important;
 }
+
+/* The semester page prints as a document: everything around it (the course
+   bar, the modules pane, the toasts) is left out, the scrolling boxes it sits
+   in let it run onto as many sheets as it needs, and it goes dark-on-white.
+   Coloured marks (timeline bands, grading bars, module dots) keep their
+   colours with .print-keep. */
+@media print {
+  :has(.semester-page),
+  .semester-page {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+  }
+  :has(.semester-page) > :not(:has(.semester-page)):not(.semester-page) {
+    display: none !important;
+  }
+  .semester-page,
+  .semester-page * {
+    color: #111 !important;
+    border-color: #bbb !important;
+    box-shadow: none !important;
+  }
+  .semester-page *:not(.print-keep) {
+    background-color: transparent !important;
+  }
+  .semester-page .print-keep,
+  .semester-page .print-keep * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .semester-page .print-keep.text-white,
+  .semester-page .print-keep.text-white * {
+    color: white !important;
+  }
+  .semester-page a {
+    text-decoration: none !important;
+  }
+}

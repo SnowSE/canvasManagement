@@ -50,6 +50,10 @@ export function getCourseSettingsUrl(courseName: string) {
   return "/course/" + encodeURIComponent(courseName) + "/settings";
 }
 
+export function getCourseSemesterUrl(courseName: string) {
+  return "/course/" + encodeURIComponent(courseName) + "/semester";
+}
+
 export function getCourseImportUrl(courseName: string) {
   return "/course/" + encodeURIComponent(courseName) + "/import";
 }
@@ -168,6 +172,6 @@ function rewriteRelativeMdHrefs(
 export const itemView = (pathname: string) =>
   /\/modules\/[^/]+\/(?:assignment|quiz|page)\/[^/]+(\/compare|\/history)$/.exec(pathname)?.[1] ?? "";
 
-/** The course page showing, as a suffix for another course's url: "/settings", "/import" or "" (the calendar; an item has no counterpart in another course). */
+/** The course page showing, as a suffix for another course's url: "/settings", "/import", "/semester" or "" (the calendar; an item has no counterpart in another course). */
 export const courseView = (pathname: string) =>
-  /^\/course\/[^/]+(\/settings|\/import)$/.exec(pathname)?.[1] ?? "";
+  /^\/course\/[^/]+(\/settings|\/import|\/semester)$/.exec(pathname)?.[1] ?? "";

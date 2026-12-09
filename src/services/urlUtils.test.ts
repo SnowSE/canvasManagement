@@ -24,8 +24,9 @@ describe("keeping the view when picking another item or course", () => {
     expect(itemView("/course/CS%201400/settings")).toBe("");
   });
 
-  it("keeps a course's settings or import page, else its calendar", () => {
+  it("keeps a course's settings, import or semester page, else its calendar", () => {
     expect(courseView("/course/CS%201400/settings")).toBe("/settings");
+    expect(courseView("/course/CS%201400/semester")).toBe("/semester");
     expect(courseView("/course/CS%201400/import")).toBe("/import");
     expect(courseView("/course/CS%201400")).toBe("");
     expect(courseView(item + "/compare")).toBe("");

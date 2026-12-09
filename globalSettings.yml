@@ -17,5 +17,13 @@ courses:
     name: Mobile ('26 Fall)
   - path: ./4620_Distributed/2026-fall-jonathan/Modules/
     name: Distributed
+  - path: ./1410/2027-spring-jonathan/Modules/
+    name: 1410 (Spring '27)
+  - path: ./1415/2027-spring-jonathan/Modules/
+    name: 1415 (Spring '27)
+  - path: ./3630_Mobile/2027-spring-jonathan/Modules/
+    name: Mobile (Spring '27)
+  - path: ./4620_Distributed/2027-spring-jonathan/Modules/
+    name: Distributed (Spring '27)
 git:
   commitOnPublish: true

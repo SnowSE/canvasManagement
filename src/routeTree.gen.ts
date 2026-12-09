@@ -19,6 +19,7 @@ import { Route as ApiCanvasSplatRouteImport } from './routes/api.canvas.$'
 import { Route as ApiTrpcSplatRouteImport } from './routes/api.trpc.$'
 import { Route as CourseCourseNameIndexRouteImport } from './routes/course/$courseName/index'
 import { Route as CourseCourseNameImportRouteImport } from './routes/course/$courseName/import'
+import { Route as CourseCourseNameSemesterRouteImport } from './routes/course/$courseName/semester'
 import { Route as CourseCourseNameSettingsRouteImport } from './routes/course/$courseName/settings'
 import { Route as CourseCourseNameLectureLectureDayIndexRouteImport } from './routes/course/$courseName/lecture/$lectureDay/index'
 import { Route as CourseCourseNameLectureLectureDayPreviewRouteImport } from './routes/course/$courseName/lecture/$lectureDay/preview'
@@ -82,6 +83,12 @@ const CourseCourseNameImportRoute = CourseCourseNameImportRouteImport.update({
   path: '/import',
   getParentRoute: () => CourseCourseNameRoute,
 } as any)
+const CourseCourseNameSemesterRoute =
+  CourseCourseNameSemesterRouteImport.update({
+    id: '/semester',
+    path: '/semester',
+    getParentRoute: () => CourseCourseNameRoute,
+  } as any)
 const CourseCourseNameSettingsRoute =
   CourseCourseNameSettingsRouteImport.update({
     id: '/settings',
@@ -169,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/api/canvas/$': typeof ApiCanvasSplatRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
   '/course/$courseName/import': typeof CourseCourseNameImportRoute
+  '/course/$courseName/semester': typeof CourseCourseNameSemesterRoute
   '/course/$courseName/settings': typeof CourseCourseNameSettingsRoute
   '/course/$courseName/': typeof CourseCourseNameIndexRoute
   '/course/$courseName/lecture/$lectureDay/preview': typeof CourseCourseNameLectureLectureDayPreviewRoute
@@ -192,6 +200,7 @@ export interface FileRoutesByTo {
   '/api/canvas/$': typeof ApiCanvasSplatRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
   '/course/$courseName/import': typeof CourseCourseNameImportRoute
+  '/course/$courseName/semester': typeof CourseCourseNameSemesterRoute
   '/course/$courseName/settings': typeof CourseCourseNameSettingsRoute
   '/course/$courseName': typeof CourseCourseNameIndexRoute
   '/course/$courseName/lecture/$lectureDay/preview': typeof CourseCourseNameLectureLectureDayPreviewRoute
@@ -217,6 +226,7 @@ export interface FileRoutesById {
   '/api/canvas/$': typeof ApiCanvasSplatRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
   '/course/$courseName/import': typeof CourseCourseNameImportRoute
+  '/course/$courseName/semester': typeof CourseCourseNameSemesterRoute
   '/course/$courseName/settings': typeof CourseCourseNameSettingsRoute
   '/course/$courseName/': typeof CourseCourseNameIndexRoute
   '/course/$courseName/lecture/$lectureDay/preview': typeof CourseCourseNameLectureLectureDayPreviewRoute
@@ -243,6 +253,7 @@ export interface FileRouteTypes {
     | '/api/canvas/$'
     | '/api/trpc/$'
     | '/course/$courseName/import'
+    | '/course/$courseName/semester'
     | '/course/$courseName/settings'
     | '/course/$courseName/'
     | '/course/$courseName/lecture/$lectureDay/preview'
@@ -266,6 +277,7 @@ export interface FileRouteTypes {
     | '/api/canvas/$'
     | '/api/trpc/$'
     | '/course/$courseName/import'
+    | '/course/$courseName/semester'
     | '/course/$courseName/settings'
     | '/course/$courseName'
     | '/course/$courseName/lecture/$lectureDay/preview'
@@ -290,6 +302,7 @@ export interface FileRouteTypes {
     | '/api/canvas/$'
     | '/api/trpc/$'
     | '/course/$courseName/import'
+    | '/course/$courseName/semester'
     | '/course/$courseName/settings'
     | '/course/$courseName/'
     | '/course/$courseName/lecture/$lectureDay/preview'
@@ -388,6 +401,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CourseCourseNameImportRouteImport
       parentRoute: typeof CourseCourseNameRoute
     }
+    '/course/$courseName/semester': {
+      id: '/course/$courseName/semester'
+      path: '/semester'
+      fullPath: '/course/$courseName/semester'
+      preLoaderRoute: typeof CourseCourseNameSemesterRouteImport
+      parentRoute: typeof CourseCourseNameRoute
+    }
     '/course/$courseName/settings': {
       id: '/course/$courseName/settings'
       path: '/settings'
@@ -477,6 +497,7 @@ declare module '@tanstack/react-router' {
 
 interface CourseCourseNameRouteChildren {
   CourseCourseNameImportRoute: typeof CourseCourseNameImportRoute
+  CourseCourseNameSemesterRoute: typeof CourseCourseNameSemesterRoute
   CourseCourseNameSettingsRoute: typeof CourseCourseNameSettingsRoute
   CourseCourseNameIndexRoute: typeof CourseCourseNameIndexRoute
   CourseCourseNameLectureLectureDayPreviewRoute: typeof CourseCourseNameLectureLectureDayPreviewRoute
@@ -494,6 +515,7 @@ interface CourseCourseNameRouteChildren {
 
 const CourseCourseNameRouteChildren: CourseCourseNameRouteChildren = {
   CourseCourseNameImportRoute: CourseCourseNameImportRoute,
+  CourseCourseNameSemesterRoute: CourseCourseNameSemesterRoute,
   CourseCourseNameSettingsRoute: CourseCourseNameSettingsRoute,
   CourseCourseNameIndexRoute: CourseCourseNameIndexRoute,
   CourseCourseNameLectureLectureDayPreviewRoute:

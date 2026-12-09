@@ -23,6 +23,7 @@ import {
   getSyncStatus,
   ItemSyncStatus,
 } from "./getAssignmentSyncStatus";
+import { findCanvasItem } from "./findCanvasItem";
 
 export type ItemType = "assignment" | "quiz" | "page";
 
@@ -67,12 +68,11 @@ function useSyncStatuses() {
 
   const statusOf = (type: ItemType, item: IModuleItem, moduleName: string) => {
     if (!canvasAssignments || !canvasQuizzes || !canvasPages || !canvasModules) return CHECKING;
-    const canvasItem =
-      type === "assignment"
-        ? canvasAssignments.find((c) => c.name === item.name)
-        : type === "quiz"
-          ? canvasQuizzes.find((q) => q.title === item.name)
-          : canvasPages.find((p) => p.title === item.name);
+    const canvasItem = findCanvasItem(type, item.name, {
+      assignments: canvasAssignments,
+      quizzes: canvasQuizzes,
+      pages: canvasPages,
+    });
     const canvasQuestions = type === "quiz" ? quizQuestions[item.name] : undefined;
     return remembered(
       `${settings.name}/${type}/${moduleName}/${item.name}`,
