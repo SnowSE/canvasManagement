@@ -1,4 +1,6 @@
 "use client";
+import { useMemo } from "react";
+import { firstByName } from "@/features/local/modules/byName";
 import { useSettingsWithCanvasFiles } from "@/features/canvas/hooks/canvasCourseFileHooks";
 import { useCanvasAssignmentsQuery } from "@/features/canvas/hooks/canvasAssignmentHooks";
 import { useCanvasPagesQuery } from "@/features/canvas/hooks/canvasPageHooks";
@@ -39,22 +41,22 @@ export function useMarkdownItemStatusOf(type: "assignment" | "quiz" | "page") {
   const { data: canvasPages } = useCanvasPagesQuery();
   const { data: rosterStudents } = useRosterStudentsQuery();
   const { data: rosterGroupSets } = useRosterGroupSetsQuery();
-  const roster = { students: rosterStudents, groupSets: rosterGroupSets };
   // filled in the background, every quiz in turn (this week's and the next three weeks' first: see quizzesToCheck)
   const quizQuestions = useCalendarQuizQuestions();
   const { data: canvasModules, isFetching: modulesRefetching } = useCanvasModulesWithItemsQuery();
-  const canvasLinkTargets = { assignments: canvasAssignments, quizzes: canvasQuizzes };
   // another file of the kind with the item's name: Canvas would keep them as one item
   const modulesOfName = useModulesOfName();
+  // the same function until something it compares with changes: what reads it (every module's list) redraws only then
+  return useMemo(() => {
   if (!canvasAssignments || !canvasQuizzes || !canvasPages || !canvasModules) return undefined;
+  const roster = { students: rosterStudents, groupSets: rosterGroupSets };
+  const canvasLinkTargets = { assignments: canvasAssignments, quizzes: canvasQuizzes };
+  // found by name, the first of a name as a search would find it
+  const inCanvas =
+    type === "assignment" ? firstByName(canvasAssignments, (c) => c.name) : type === "quiz" ? firstByName(canvasQuizzes, (q) => q.title) : firstByName(canvasPages, (p) => p.title);
 
   return (item: IModuleItem, moduleName: string) => {
-    const canvasItem =
-      type === "assignment"
-        ? canvasAssignments.find((c) => c.name === item.name)
-        : type === "quiz"
-          ? canvasQuizzes.find((q) => q.title === item.name)
-          : canvasPages.find((p) => p.title === item.name);
+    const canvasItem = inCanvas.get(item.name);
     const canvasQuestions = type === "quiz" ? quizQuestions[item.name] : undefined;
     // a quiz whose questions matched at the last check, its file unchanged since, is in sync without fetching them again
     const questions = type === "quiz" ? (item as LocalQuiz).questions : undefined;
@@ -83,4 +85,5 @@ export function useMarkdownItemStatusOf(type: "assignment" | "quiz" | "page") {
       },
     );
   };
+  }, [type, settings, canvasAssignments, canvasQuizzes, canvasPages, rosterStudents, rosterGroupSets, quizQuestions, canvasModules, modulesRefetching, modulesOfName]);
 }

@@ -1,5 +1,5 @@
 "use client";
-import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { IModuleItem } from "@/features/local/modules/IModuleItem";
 import { ItemType, useItemSyncStatus } from "../../calendar/day/useItemSyncStatus";
 import { Filter, Kind, noFilter, onlyShown, toggleAll } from "./rules";
@@ -64,23 +64,49 @@ function useSelectionState(listed: string[]) {
   useEffect(() => {
     setSelected((s) => onlyShown(s, shownKeys.split("\n")));
   }, [shownKeys]);
-  const isSelected = (ref: ModuleItemRef) => keyOf(ref) in selected;
-  return {
-    selected: Object.values(selected),
-    isSelected,
-    toggle: (ref: ModuleItemRef) =>
+  const isSelected = useCallback((ref: ModuleItemRef) => keyOf(ref) in selected, [selected]);
+  const toggle = useCallback(
+    (ref: ModuleItemRef) =>
       setSelected(({ [keyOf(ref)]: was, ...rest }) =>
         was ? rest : { ...rest, [keyOf(ref)]: ref },
       ),
+    [],
+  );
+  const join = useCallback((courseName: string, hands?: CourseHands) => {
+    setCourses(({ [courseName]: _was, ...rest }) => (hands ? { ...rest, [courseName]: hands } : rest));
+  }, []);
+  const report = useCallback((moduleName: string /* see moduleKey */, refs: ModuleItemRef[], itemKinds: Kind[], itemTypes: ItemType[], searched: Searched) => {
+    setSearchBy((n) => ({ ...n, [moduleName]: searched }));
+    setVisibleBy((v) => ({ ...v, [moduleName]: refs }));
+    setKindsBy((k) => ({ ...k, [moduleName]: itemKinds }));
+    setTypesBy((t) => ({ ...t, [moduleName]: itemTypes }));
+  }, []);
+  const forget = useCallback((moduleName: string) => {
+    const drop = <T,>({ [moduleName]: _gone, ...rest }: Record<string, T>) => rest;
+    setSearchBy(drop);
+    setVisibleBy(drop);
+    setKindsBy(drop);
+    setTypesBy(drop);
+  }, []);
+  // What a module of the list reads (see useModuleList): what it is asked to show, which of its items are
+  // checked, and how it reports. The same object while none of that changes, so that one module's report,
+  // or a course joining, redraws the bar and not every other module.
+  const forModules = useMemo(
+    () => ({ filter, search, contentsAsked, request, isSelected, toggle, openMenu: setMenuAt, report, forget, join }),
+    [filter, search, contentsAsked, request, isSelected, toggle, report, forget, join],
+  );
+  return {
+    forModules,
+    selected: Object.values(selected),
+    isSelected,
+    toggle,
     set: (refs: ModuleItemRef[]) =>
       setSelected(Object.fromEntries(refs.map((r) => [keyOf(r), r]))),
     /** The courses the list is to hold, joined yet or not. */
     listed,
     courses,
     /** A course enters the list, tells it what has changed, or (undefined) leaves it. */
-    join: useCallback((courseName: string, hands?: CourseHands) => {
-      setCourses(({ [courseName]: _was, ...rest }) => (hands ? { ...rest, [courseName]: hands } : rest));
-    }, []),
+    join,
     filter,
     toggleType: (type: ItemType) => change((f) => ({ ...f, types: flip(f.types, type) })),
     toggleKind: (kind: Kind) => change((f) => ({ ...f, kinds: flip(f.kinds, kind) })),
@@ -90,20 +116,9 @@ function useSelectionState(listed: string[]) {
     present,
     reportedModules: Object.keys(kindsBy),
     typeCount: (type: ItemType) => Object.values(typesBy).flat().filter((t) => t === type).length,
-    report: useCallback((moduleName: string /* see moduleKey */, refs: ModuleItemRef[], itemKinds: Kind[], itemTypes: ItemType[], searched: Searched) => {
-      setSearchBy((n) => ({ ...n, [moduleName]: searched }));
-      setVisibleBy((v) => ({ ...v, [moduleName]: refs }));
-      setKindsBy((k) => ({ ...k, [moduleName]: itemKinds }));
-      setTypesBy((t) => ({ ...t, [moduleName]: itemTypes }));
-    }, []),
+    report,
     /** A module gone from the list (deleted or renamed): its items leave the counts and what Select all selects. */
-    forget: useCallback((moduleName: string) => {
-      const drop = <T,>({ [moduleName]: _gone, ...rest }: Record<string, T>) => rest;
-      setSearchBy(drop);
-      setVisibleBy(drop);
-      setKindsBy(drop);
-      setTypesBy(drop);
-    }, []),
+    forget,
     visible,
     toggleVisible: () => {
       expandAll();
@@ -128,12 +143,22 @@ const ModuleSelectionContext = createContext<ReturnType<typeof useSelectionState
   undefined,
 );
 
+const ModuleListContext = createContext<ReturnType<typeof useSelectionState>["forModules"] | undefined>(undefined);
+
 export function ModuleSelectionProvider({ courses = [], children }: { courses?: string[]; children: ReactNode }) {
+  const selection = useSelectionState(courses);
   return (
-    <ModuleSelectionContext.Provider value={useSelectionState(courses)}>
-      {children}
+    <ModuleSelectionContext.Provider value={selection}>
+      <ModuleListContext.Provider value={selection.forModules}>{children}</ModuleListContext.Provider>
     </ModuleSelectionContext.Provider>
   );
+}
+
+/** The part of the selection a module (or a course) of the list reads: see forModules. The bar reads all of it (useModuleSelection). */
+export function useModuleList() {
+  const list = useContext(ModuleListContext);
+  if (!list) throw new Error("useModuleList needs a ModuleSelectionProvider");
+  return list;
 }
 
 export function useModuleSelection() {

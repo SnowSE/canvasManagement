@@ -8,7 +8,7 @@ import Modal, { ModalControl, useModal } from "@/components/Modal";
 import { showErrorToast } from "@/app/MyToaster";
 import { ofItsCourse, sendEach, settled, types, updateEach } from "./rules";
 import { FilterArea } from "./FilterArea";
-import { CourseHands, keyOf, ModuleItemRef, useModuleSelection } from "./moduleSelection";
+import { CourseHands, keyOf, ModuleItemRef, useModuleList, useModuleSelection } from "./moduleSelection";
 import { ReviewDialog } from "./ReviewDialog";
 
 const BarButton = (props: { onClick: () => void; children: ReactNode }) => (
@@ -138,7 +138,7 @@ export function BulkBar() {
  */
 export function CourseInList() {
   const { courseName } = useCourseContext();
-  const { join } = useModuleSelection();
+  const { join } = useModuleList();
   const send = useEachKind((kind) => kind.useSendToCanvas());
   const remove = useEachKind((kind) => kind.useRemoveUnpublished());
   const { statusOf, ready } = useItemSyncStatus();

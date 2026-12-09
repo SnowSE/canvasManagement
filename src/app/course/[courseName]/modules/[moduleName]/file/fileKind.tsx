@@ -2,6 +2,7 @@
 import { useLocalCourseSettingsQuery } from "@/features/local/course/localCoursesHooks";
 import { useFilesQueries, usePlaceFileMutation } from "@/features/local/files/fileHooks";
 import { LocalCourseFileListed } from "@/features/local/files/localCourseFileModels";
+import { useMemo } from "react";
 import { IModuleItem } from "@/features/local/modules/IModuleItem";
 import { useCanvasFilesQuery, useDeleteCanvasFileMutation, useRefreshCanvasFiles, useSendFileToCanvasMutation } from "@/features/canvas/hooks/canvasCourseFileHooks";
 import { canvasCourseFileService } from "@/features/canvas/services/files/canvasCourseFileService";
@@ -39,13 +40,16 @@ export const fileKind: ItemKindDef = {
   useStatusOf() {
     const { data: settings } = useLocalCourseSettingsQuery();
     const { data: canvasFiles } = useCanvasFilesQuery();
-    if (!canvasFiles) return undefined;
-    return (item, moduleName) => {
-      const path = courseFilePath(moduleName, item.name);
-      const canvasFile = canvasFileOf(path, canvasFiles);
-      const { hash, size } = item as FileItem;
-      return remembered(`${settings.name}/file/${path}`, [item, canvasFile], () => fileSyncStatus({ hash, size, canvasFile, sent: sentFiles.recall(settings.canvasId, path) }));
-    };
+    // the same function until the course's files in Canvas are read again (see useMarkdownItemStatusOf)
+    return useMemo(() => {
+      if (!canvasFiles) return undefined;
+      return (item: IModuleItem, moduleName: string) => {
+        const path = courseFilePath(moduleName, item.name);
+        const canvasFile = canvasFileOf(path, canvasFiles);
+        const { hash, size } = item as FileItem;
+        return remembered(`${settings.name}/file/${path}`, [item, canvasFile], () => fileSyncStatus({ hash, size, canvasFile, sent: sentFiles.recall(settings.canvasId, path) }));
+      };
+    }, [settings, canvasFiles]);
   },
   useSendToCanvas() {
     const send = useSendFileToCanvasMutation();
