@@ -16,6 +16,7 @@ export function Expandable({
   storageKey,
   request,
   forceOpen = false,
+  builtWhenOpened = false,
 }: {
   children: ReactNode;
   ExpandableElement: (props: {
@@ -29,6 +30,9 @@ export function Expandable({
   request?: { open: boolean; count: number };
   // open while a search is on, whatever was chosen
   forceOpen?: boolean;
+  // the content isn't built until the section is first opened (a long list of sections, most of them closed);
+  // it stays once built, so closing still animates and opening again is immediate
+  builtWhenOpened?: boolean;
 }) {
   // the server and hydration render the default, then the stored value
   const stored = useSyncExternalStore(
@@ -45,6 +49,9 @@ export function Expandable({
   }
   const isExpanded =
     forceOpen || (choice ?? (stored === null ? defaultExpanded : stored === "true"));
+
+  const [opened, setOpened] = useState(false);
+  if (isExpanded && !opened) setOpened(true);
 
   useEffect(() => {
     if (!storageKey || choice === null) return;
@@ -67,7 +74,7 @@ export function Expandable({
       <div
         className={"grid transition-all " + (isExpanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
       >
-        <div className="min-h-0 overflow-hidden">{children}</div>
+        <div className="min-h-0 overflow-hidden">{(!builtWhenOpened || isExpanded || opened) && children}</div>
       </div>
     </>
   );

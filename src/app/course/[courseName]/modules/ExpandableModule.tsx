@@ -197,6 +197,7 @@ export default function ExpandableModule({
           <Expandable
             storageKey={`moduleExpanded-${courseName}-${moduleName}`}
             request={selection.request}
+            builtWhenOpened
             forceOpen={!!(nameQuery || contentsQuery)}
             ExpandableElement={({ setIsExpanded, isExpanded }) => (
               <SectionTitle
