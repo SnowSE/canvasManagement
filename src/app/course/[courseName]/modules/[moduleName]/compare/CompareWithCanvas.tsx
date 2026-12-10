@@ -560,7 +560,7 @@ const CompareLayout: FC<{
               fields={report.fields}
               pullable={pull?.movable}
               sendable={send?.sent}
-              // one row moves at a click: its slab says which way, and only Pull all asks first
+              // one row moves at a click: its slab says which way, and only Revert all local changes asks first
               onMove={(to, field) => (to === "file" ? pull?.onPull([field]) : send?.onSend([field]))}
             />
             {children}
@@ -599,10 +599,10 @@ const CompareLayout: FC<{
             <button
               className="unstyled btn-outline"
               disabled={updating || pull.pulled.length === 0}
-              title={pull.pulled.length === 0 ? "Nothing that differs can be pulled into the file" : "Make the file match Canvas where they differ (a row's own arrow pulls that row alone)"}
+              title={pull.pulled.length === 0 ? "Nothing that differs can be pulled into the file" : "Make the file match Canvas where they differ, after asking (a row's own arrow pulls that row alone)"}
               onClick={() => ask("file", pull.pulled)}
             >
-              ← Pull all from Canvas…
+              Revert all local changes…
             </button>
           )}
           <MoveConfirmation
@@ -660,7 +660,7 @@ const MoveConfirmation: FC<{ control: ReturnType<typeof useModal>; to: "canvas" 
       {({ closeModal }) => (
         <div className="flex flex-col gap-3 text-sm">
           <div className="font-semibold text-rose-300">
-            {to === "file" ? "Pull from Canvas" : "Send to Canvas"}: {losing === "Canvas" ? "Canvas's" : "the file's"} own {one ? "value for this is" : "values for these are"} lost, replaced by {taking === "Canvas" ? "Canvas's" : "the file's"}.
+            {to === "file" ? (one ? "Pull from Canvas" : "Revert local changes") : "Send to Canvas"}: {losing === "Canvas" ? "Canvas's" : "the file's"} own {one ? "value for this is" : "values for these are"} lost, replaced by {taking === "Canvas" ? "Canvas's" : "the file's"}.
           </div>
           <ul className="list-disc ps-5">
             {fields.map((f) => {
