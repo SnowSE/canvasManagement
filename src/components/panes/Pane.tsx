@@ -259,7 +259,8 @@ export function Pane({
             }}
           />
         )}
-        <div ref={bodyRef} className="min-w-0 min-h-0 flex-1 flex flex-col overflow-y-auto">
+        {/* takes the keys without a click (see paneKeys), and shows that it has them */}
+        <div ref={bodyRef} data-pane-body tabIndex={-1} className="min-w-0 min-h-0 flex-1 flex flex-col overflow-y-auto outline-none focus-visible:shadow-[inset_0_2px_0_var(--color-sky-600)]">
           {mounted && children}
         </div>
       </div>
