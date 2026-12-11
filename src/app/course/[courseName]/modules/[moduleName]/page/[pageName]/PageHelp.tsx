@@ -24,6 +24,12 @@ DateForOrdering: 08/26/2026 23:59:00
 What students should read, in markdown.
 `}</Example>
         <P>
+          <C>HoldChangesUntil: 01/11/2027</C> (optional) says the page&apos;s
+          changes are meant for that day: until then it counts as held for
+          later and is left out when checked items are sent;{" "}
+          <strong>Update in Canvas</strong> in the footer still sends it.
+        </P>
+        <P>
           <C>AddToHome: true</C> (optional) puts the page on the course home
           page each time you update it: in its marker{" "}
           <C>{'<div id="embed-<page address>"></div>'}</C> if the home page

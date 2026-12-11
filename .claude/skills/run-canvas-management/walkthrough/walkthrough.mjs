@@ -293,7 +293,6 @@ time("into Canvas");
   const updated = await waitFor(page, async () => (await canvas("__state")).questions[(await canvas("__state")).quizzes.find((q) => q.title === "Quiz 1").id].some((q) => q.question_text.includes("1 + 5")), 30000);
   const insync = await waitFor(page, async () => (await needSync()) === 0, 30000);
   check("after Update in Canvas the module list shows it in sync, without Compare with Canvas being opened", updated !== undefined && insync !== undefined, `Canvas updated after ${updated} ms; need sync: ${await needSync()}`);
-  console.log(`BENCH quiz_in_sync_after_update_ms ${insync ?? -1}`);
   await ctx.close();
 }
 
