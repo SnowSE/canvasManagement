@@ -206,7 +206,7 @@ docker compose up -d</code></pre>
 <ul>
 <li><b>Add New Course</b> creates a folder and <code>settings.yml</code>, and asks which Canvas course it maps to. You can also choose an existing course to import content from; assignments, quizzes, pages and lectures are copied and shifted onto the new semester's dates.</li>
 <li><b>Import Existing Course</b> adds a folder that already has a <code>settings.yml</code> (a colleague's course, or a semester you removed from the list) back into <code>globalSettings.yml</code>.</li>
-<li><b>Delete Mode</b> removes a course from the list. Files on disk are not touched.</li>
+<li><b>Edit Mode</b>, the switch at the top left, puts an <b>X</b> beside each course to remove it from the list (files on disk are not touched) and a handle (<b>&#10303;</b>) to drag it to another place in its semester; a blue line shows where it will land. With the handle focused, the up and down arrow keys move it too. The order is saved in <code>globalSettings.yml</code>; semesters stay in date order.</li>
 </ul>
 
 <h3 id="settings">Course settings</h3>
@@ -545,6 +545,7 @@ AddToHome: true
 <h2 id="changes">Recent changes</h2>
 <div class="tw"><table>
 <tr><th>When</th><th>What changed</th></tr>
+<tr><td style="white-space:nowrap">Dec 2026</td><td>The home page&rsquo;s <b>Delete Mode</b> is now <a href="#courses">Edit Mode</a>: besides removing a course from the list, it lets you drag a course to another place in its semester, and the order is kept in <code>globalSettings.yml</code>.</td></tr>
 <tr><td style="white-space:nowrap">Dec 2026</td><td>New <a href="#participation">Participation pane</a>: attendance from Canvas&rsquo;s Roll Call as a chart of the class and each student and a table of every class day, and taking attendance from the table (today&rsquo;s column unless you unlock past days). Each mark goes to Roll Call and the Canvas grade.</td></tr>
 <tr><td style="white-space:nowrap">Dec 2026</td><td>The <a href="#calendar">module list&rsquo;s filters</a> are one plain list, the same in the Help pane: a line per status and type with its count, turned on with a click, searches for names and for contents (refreshed with &#8635;, never slowing typing), and a total with Select all.</td></tr>
 <tr><td style="white-space:nowrap">Dec 2026</td><td>A course opens faster: its module list shows before Canvas answers, going back to a course within the hour shows it at once, and the first item you click opens sooner. A reload no longer shows slabs for panes that are off, and a module&rsquo;s <b>Add</b> waits until Canvas has said whether the module is there. Optional <a href="#edit-helpers">navigation keys</a> (Ctrl+H/J/K/L) can be turned on in Settings.</td></tr>

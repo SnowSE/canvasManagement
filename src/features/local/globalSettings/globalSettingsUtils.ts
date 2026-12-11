@@ -104,3 +104,32 @@ export const getFeedbackDelimitersFromSettings = (
   );
 };
 
+
+/**
+ * The courses with `name` moved to place `to` (counted from 0) among the
+ * courses of its own term. The home page lists each term's courses in the
+ * order globalSettings.yml lists them, terms interleaved or not, so this is
+ * how a course is dragged up or down in its term's box: the term's courses
+ * take turns in the slots its courses already had, and every other course
+ * stays where it was. Returns `courses` itself when nothing moves.
+ */
+export const moveCourseWithinTerm = <T extends { name: string }>(
+  courses: readonly T[],
+  termOf: (courseName: string) => string | undefined,
+  name: string,
+  to: number
+): readonly T[] => {
+  const course = courses.find((c) => c.name === name);
+  if (!course) return courses;
+  const term = termOf(name);
+  const slots = courses.flatMap((c, i) => (termOf(c.name) === term ? [i] : []));
+  const termCourses = slots.map((i) => courses[i]);
+  const from = termCourses.indexOf(course);
+  if (to === from || to < 0 || to >= termCourses.length) return courses;
+
+  termCourses.splice(from, 1);
+  termCourses.splice(to, 0, course);
+  const moved = [...courses];
+  slots.forEach((slot, i) => (moved[slot] = termCourses[i]));
+  return moved;
+};

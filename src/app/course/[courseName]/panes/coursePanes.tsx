@@ -77,7 +77,7 @@ const Home = memo(function Home() {
   return (
     <SuspenseAndErrorHandling>
       <div className="pb-6">
-        <CourseList isDeleting={false} />
+        <CourseList isEditing={false} />
         <TodaysLectures />
         <Handouts />
       </div>
