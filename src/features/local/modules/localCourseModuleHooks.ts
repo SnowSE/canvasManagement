@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { modulesByName } from "./byName";
 import { useCourseContext } from "@/app/course/[courseName]/context/courseContext";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { CalendarItemsInterface } from "@/app/course/[courseName]/context/calendarItemsContext";
@@ -105,9 +107,16 @@ export const useModulesOfName = () => {
     quiz: useSuspenseQueries({ queries: moduleNames.map((moduleName: string) => trpc.quiz.getAllQuizzes.queryOptions({ courseName, moduleName })) }),
     page: useSuspenseQueries({ queries: moduleNames.map((moduleName: string) => trpc.page.getAllPages.queryOptions({ courseName, moduleName })) }),
   };
-  return (type: "assignment" | "quiz" | "page", name: string) =>
-    moduleNames.filter((_: string, i: number) => (lists[type][i].data ?? []).some((item: { name: string }) => item.name === name));
+  // the same function, with its tables by name, until one of the lists is read again
+  const read = (["assignment", "quiz", "page"] as const).map((type) => lists[type].map((list) => list.dataUpdatedAt).join()).join("|");
+  return useMemo(() => {
+    const table = (type: "assignment" | "quiz" | "page") => modulesByName(moduleNames, lists[type].map((list) => list.data as { name: string }[] | undefined));
+    const tables = { assignment: table("assignment"), quiz: table("quiz"), page: table("page") };
+    return (type: "assignment" | "quiz" | "page", name: string): string[] => tables[type].get(name) ?? none;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the lists are new arrays each render: `read` says when their data is
+  }, [moduleNames, read]);
 };
+const none: string[] = [];
 
 export const useCoursePagesQuery = () => {
   const { courseName } = useCourseContext();

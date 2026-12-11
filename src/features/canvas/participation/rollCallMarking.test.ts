@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { markAttendance } from "./rollCallMarking";
+import { markAttendance, resendGrades } from "./rollCallMarking";
 import { Asked, Send } from "./rollCall";
 
 const rollCall = "https://rollcall.instructure.com";
@@ -169,5 +169,53 @@ describe("markAttendance", () => {
     const noId = odd({ ...rows[0], id: null }, { ...badge, id: null });
     await markAttendance(session, { ...on, studentId: "100201", attendance: null }, noId.send);
     expect([...badMark.writes, ...badBadge.writes, ...noId.writes]).toEqual([]);
+  });
+});
+
+describe("having Roll Call send its grades again (which makes its assignment)", () => {
+  const settings = (id: number | null, weight: number | null, course = 7001) =>
+    `<script>config = new InstructureRollcall.Models.CourseConfig({"id":${id},"course_id":${course},"tardy_weight":${weight},"omit_from_final_grade":false});</script>`;
+  const wired = (page: string, status = 200) => {
+    const writes: string[] = [];
+    const send: Send = async (url, asked) => {
+      if ((asked.method ?? "GET") === "GET") return new Response(url === `${rollCall}/sections/8001` ? page : "", { status: url === `${rollCall}/sections/8001` ? status : 404 });
+      writes.push(`${asked.method} ${url.replace(rollCall, "")} ${asked.body} ${asked.headers?.["x-csrf-token"]}`);
+      return new Response(null, { status: 204 });
+    };
+    return { writes, send };
+  };
+  it("saves a setting never saved at Roll Call's default, changing no mark", async () => {
+    const { writes, send } = wired(settings(null, null));
+    await resendGrades(session, 7001, send);
+    expect(writes).toEqual(['POST /course_configs {"course_config":{"course_id":7001,"tardy_weight":0.8}} tok1']);
+  });
+  it("saves a saved setting a hundredth off and then as it was", async () => {
+    const { writes, send } = wired(settings(55, 0.8));
+    await resendGrades(session, 7001, send);
+    expect(writes.map((w) => w.split(" ").slice(0, 3).join(" "))).toEqual(['PUT /course_configs/55 {"course_config":{"course_id":7001,"tardy_weight":0.79}}', 'PUT /course_configs/55 {"course_config":{"course_id":7001,"tardy_weight":0.8}}']);
+    const low = wired(settings(55, 0));
+    await resendGrades(session, 7001, low.send);
+    expect(low.writes.map((w) => /tardy_weight":([\d.]+)/.exec(w)?.[1])).toEqual(["0.01", "0"]);
+  });
+  it("saves the setting as it was even when the save a hundredth off is refused", async () => {
+    const writes: string[] = [];
+    const send: Send = async (url, asked) => {
+      if ((asked.method ?? "GET") === "GET") return new Response(settings(55, 0.8));
+      writes.push(/tardy_weight":([\d.]+)/.exec(asked.body ?? "")?.[1] ?? "");
+      return new Response(null, { status: writes.length === 1 ? 500 : 204 });
+    };
+    await expect(resendGrades(session, 7001, send)).rejects.toThrow("refused the change (500)");
+    expect(writes).toEqual(["0.79", "0.8"]);
+  });
+  it("saves nothing where the page is not this course's settings, or the session has ended", async () => {
+    for (const page of [settings(55, 0.8, 7002), settings(55, 7), "<html></html>", 'new InstructureRollcall.Models.CourseConfig({"id":"55/../x","course_id":7001,"tardy_weight":0.8});']) {
+      const { writes, send } = wired(page);
+      await expect(resendGrades(session, 7001, send)).rejects.toThrow("no settings for this course");
+      expect(writes).toEqual([]);
+    }
+    const ended = wired("", 302);
+    await expect(resendGrades(session, 7001, ended.send)).rejects.toThrow("session ended (302)");
+    await expect(resendGrades({ ...session, csrfToken: undefined }, 7001, ended.send)).rejects.toThrow("no token");
+    expect(ended.writes).toEqual([]);
   });
 });

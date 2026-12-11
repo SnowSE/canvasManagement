@@ -1,5 +1,5 @@
 "use client";
-import { useDeferredValue, useEffect, useMemo } from "react";
+import { memo, useDeferredValue, useEffect, useMemo } from "react";
 import { ItemKind, kindOf } from "@/features/local/course/courseItemTypes";
 import { IModuleItem } from "@/features/local/modules/IModuleItem";
 import {
@@ -31,8 +31,9 @@ import { useInvalidItemsQuery } from "@/features/local/modules/rawItemHooks";
 import { ItemInDay } from "../calendar/day/itemInDay/ItemInDay";
 import { useItemSyncStatus } from "../calendar/day/useItemSyncStatus";
 import { arrangeItems } from "../itemKindRules";
-import { useModuleSelection } from "./bulk/moduleSelection";
-import { kindsOf, matches, noFilter, passesContents, searchContents } from "./bulk/rules";
+import { ModuleItemRef, useModuleList } from "./bulk/moduleSelection";
+import type { ItemSyncStatus } from "../calendar/day/getAssignmentSyncStatus";
+import { kindsOf, matches, moduleKey, noFilter, passesContents, searchContents } from "./bulk/rules";
 
 type ModuleItem = { type: ItemKind; item: IModuleItem };
 
@@ -49,7 +50,7 @@ export default function ExpandableModule({
   const { data: canvasModulesWithItems, isFetching: canvasModulesRefetching } = useCanvasModulesWithItemsQuery();
   const { data: invalidItems } = useInvalidItemsQuery(moduleName);
   const { statusOf, ready } = useItemSyncStatus();
-  const selection = useModuleSelection();
+  const selection = useModuleList();
 
   const everyItem: ModuleItem[] = useModuleItems(moduleName);
   // the items with a day, in order: what Canvas's module holds
@@ -95,9 +96,12 @@ export default function ExpandableModule({
   const searchOf = (i: ModuleItem) => ({ matchesName: matchesName(i.item.name), matchesContents: matchesContents(i) });
   // what the bar's rows of filters let through (see matchedRows); a module
   // with nothing to show is hidden
-  const kinds = ({ type, item }: ModuleItem) => kindsOf(statusOf(type, item, moduleName));
+  // each item's standing against Canvas, worked out once for the filter, the counts, the error badge and its row
+  const standing = new Map(everyItem.map((i) => [i, statusOf(i.type, i.item, moduleName)]));
+  const standingOf = (i: ModuleItem) => standing.get(i) ?? statusOf(i.type, i.item, moduleName);
+  const kinds = (i: ModuleItem) => kindsOf(standingOf(i));
   const shownItems = everyItem.filter((i) => matches(selection.filter, { type: i.type, kinds: kinds(i), ...searchOf(i) }));
-  const shownRefs = shownItems.map(({ type, item }) => ({ type, item, moduleName }));
+  const shownRefs = shownItems.map(({ type, item }) => ({ courseName, type, item, moduleName }));
   // nothing is counted until Canvas has answered, so no count changes later
   const statusKinds = ready
     ? [
@@ -108,23 +112,24 @@ export default function ExpandableModule({
   // files that can't be read, plus ones with dates Canvas won't save
   const errorCount = ready
     ? (invalidItems?.length ?? 0) +
-      everyItem.filter(({ type, item }) => statusOf(type, item, moduleName).problem).length
+      everyItem.filter((i) => standingOf(i).problem).length
     : 0;
   const { report, forget } = selection;
   // deleted or renamed, the module's part of the list goes, and its counts with it
-  useEffect(() => () => forget(moduleName), [forget, moduleName]);
+  const listed = moduleKey(courseName, moduleName);
+  useEffect(() => () => forget(listed), [forget, listed]);
   const reported = shownRefs.map((r) => r.type + r.item.name).join("\n") + statusKinds.join(",") + everyItem.map((i) => i.type).join(",") + nameQuery + "\n" + contentsQuery + selection.contentsAsked;
   useEffect(() => {
     // while Canvas's modules are re-read an item's module isn't compared (see useMarkdownItemStatusOf):
     // the statuses then are a guess, and reporting them would uncheck what a status filter hides for a moment
     if (!ready || canvasModulesRefetching) return;
-    report(moduleName, shownRefs, statusKinds, everyItem.map((i) => i.type), {
+    report(listed, shownRefs, statusKinds, everyItem.map((i) => i.type), {
       name: everyItem.filter((i) => matchesName(i.item.name)).length,
       contents: everyItem.filter(matchesContents).length,
     });
     // the refs change whenever reported does
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report, moduleName, reported, ready, canvasModulesRefetching]);
+  }, [report, listed, reported, ready, canvasModulesRefetching]);
 
   const shownArranged = arrangeItems(shownItems, itemKinds);
   const groupedItems = shownArranged.dated.reduce(
@@ -167,40 +172,19 @@ export default function ExpandableModule({
   if (shownItems.length === 0 && shownInvalid.length === 0 && (nameQuery || contentsQuery || JSON.stringify(selection.filter) !== JSON.stringify(noFilter)))
     return null;
 
-  // an item's row: its checkbox, and the item as the calendar shows it
-  const itemRow = ({ type, item }: ModuleItem) => {
-    const status = statusOf(type, item, moduleName);
-    const ref = { type, item, moduleName };
-    return (
-      <div
-        key={item.name + type}
-        className="flex items-start"
-        // a checked item's right-click acts on every checked item
-        onContextMenuCapture={(e) => {
-          if (!selection.isSelected(ref)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          selection.openMenu({ x: e.clientX, y: e.clientY });
-        }}
-      >
-        <input
-          type="checkbox"
-          className="mt-1.5 me-1 flex-none"
-          aria-label={`Select ${item.name}`}
-          checked={selection.isSelected(ref)}
-          onChange={() => selection.toggle(ref)}
-        />
-        <div className="flex-1 min-w-0">
-          <ItemInDay
-            type={type}
-            item={item}
-            moduleName={moduleName}
-            {...status}
-          />
-        </div>
-      </div>
-    );
-  };
+  const itemRow = (shown: ModuleItem) => (
+    <ItemRow
+      key={shown.item.name + shown.type}
+      courseName={courseName}
+      moduleName={moduleName}
+      type={shown.type}
+      item={shown.item}
+      status={standingOf(shown)}
+      checked={selection.isSelected({ courseName, moduleName, ...shown })}
+      toggle={selection.toggle}
+      openMenu={selection.openMenu}
+    />
+  );
 
   return (
     <div
@@ -213,6 +197,7 @@ export default function ExpandableModule({
           <Expandable
             storageKey={`moduleExpanded-${courseName}-${moduleName}`}
             request={selection.request}
+            builtWhenOpened
             forceOpen={!!(nameQuery || contentsQuery)}
             ExpandableElement={({ setIsExpanded, isExpanded }) => (
               <SectionTitle
@@ -340,3 +325,51 @@ export default function ExpandableModule({
     </div>
   );
 }
+
+/**
+ * An item's row: its checkbox, and the item as the calendar shows it. Built
+ * again only when its item, its standing against Canvas or its tick changes:
+ * the list is redrawn whenever any item's standing is learned (a quiz's
+ * questions arrive one quiz at a time), and the other rows stay as they are.
+ */
+const ItemRow = memo(function ItemRow({
+  courseName,
+  moduleName,
+  type,
+  item,
+  status,
+  checked,
+  toggle,
+  openMenu,
+}: ModuleItem & {
+  courseName: string;
+  moduleName: string;
+  status: ItemSyncStatus;
+  checked: boolean;
+  toggle: (ref: ModuleItemRef) => void;
+  openMenu: (at: { x: number; y: number }) => void;
+}) {
+  return (
+    <div
+      className="flex items-start"
+      // a checked item's right-click acts on every checked item
+      onContextMenuCapture={(e) => {
+        if (!checked) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
+      <input
+        type="checkbox"
+        className="mt-1.5 me-1 flex-none"
+        aria-label={`Select ${item.name}`}
+        checked={checked}
+        onChange={() => toggle({ courseName, type, item, moduleName })}
+      />
+      <div className="flex-1 min-w-0">
+        <ItemInDay type={type} item={item} moduleName={moduleName} {...status} />
+      </div>
+    </div>
+  );
+});

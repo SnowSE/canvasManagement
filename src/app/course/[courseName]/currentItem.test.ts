@@ -48,3 +48,14 @@ describe("the item a course url is about", () => {
     expect(currentItemFromPath("/course/Survey/modules/7%20-%20Arrays/file/k-koans.html")).toEqual({ kind: "item", moduleName: "7 - Arrays", type: "file", name: "k-koans.html" });
   });
 });
+
+describe("the item a course's panes show", () => {
+  const url = "/course/Algorithms%20F26/modules/01%20-%20Intro/page/Day%201";
+  it("is the address's item for the course the address names", () => {
+    expect(currentItemFromPath(url, "Algorithms F26")).toEqual({ kind: "item", moduleName: "01 - Intro", type: "page", name: "Day 1" });
+  });
+  it("is none for another course, still on screen on the way to that item: it has no such item to read", () => {
+    expect(currentItemFromPath(url, "Languages F26")).toBeUndefined();
+    expect(currentItemFromPath("/course/Algorithms%20F26/lecture/9%2F9%2F2026", "Languages F26")).toBeUndefined();
+  });
+});

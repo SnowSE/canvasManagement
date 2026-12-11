@@ -79,6 +79,11 @@ What students should do, in markdown.
                 "Optional. Where it sits in its module and its day, instead of UnlockAt, then DueAt.",
             },
             {
+              name: "HoldChangesUntil",
+              children:
+                "Optional, a day such as 01/11/2027. Until then what differs from Canvas counts as held for later and is left out when checked items are sent; Update in Canvas in the footer still sends it.",
+            },
+            {
               name: "AssignmentGroupName",
               children: (
                 <>

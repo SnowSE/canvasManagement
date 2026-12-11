@@ -78,3 +78,43 @@ async function setPrearranged(session: RollCallSession, award: Record<string, un
     : await send(`${rollCallOrigin}/awards/${id}`, { method: "DELETE", headers });
   if (refused(response)) throw new Error(`Roll Call refused the badge change (${response.status})`);
 }
+
+/**
+ * Has Roll Call send the course's grades to Canvas again, which is also what makes Roll Call make (or find again)
+ * its assignment there, with no mark changed: its own setting for the course, how much a late day counts, is saved
+ * as its settings page saves it. A setting never saved is saved at Roll Call's default; one that is saved is
+ * saved a hundredth off and then as it was, since Roll Call sends again only when the setting changes.
+ */
+export async function resendGrades(session: RollCallSession, canvasCourseId: number, send: Send = plainly): Promise<void> {
+  if (!Number.isInteger(canvasCourseId) || !/^\d+$/.test(session.sectionId)) throw new Error("not a course's Roll Call");
+  if (!session.csrfToken) throw new Error("Roll Call gave no token for changes");
+  const page = await send(`${rollCallOrigin}/sections/${session.sectionId}`, { headers: { cookie: session.cookie } });
+  if (page.status !== 200) throw new Error(`Roll Call session ended (${page.status})`);
+  const written = /new InstructureRollcall\.Models\.CourseConfig\((\{.*?\})\);/.exec(await page.text())?.[1];
+  let config: { id?: unknown; course_id?: unknown; tardy_weight?: unknown } = {};
+  try {
+    config = JSON.parse(written ?? "{}");
+  } catch {
+    // not the settings: refused below
+  }
+  const { id, tardy_weight: weight } = config;
+  if (config.course_id !== canvasCourseId || !(id === null || Number.isInteger(id)) || !(weight === null || (typeof weight === "number" && weight >= 0 && weight <= 1)))
+    throw new Error("Roll Call's page has no settings for this course");
+  const save = async (tardy_weight: number) => {
+    const response = await send(id === null ? `${rollCallOrigin}/course_configs` : `${rollCallOrigin}/course_configs/${id}`, {
+      method: id === null ? "POST" : "PUT",
+      headers: { accept: "application/json", "content-type": "application/json", cookie: session.cookie, "x-csrf-token": session.csrfToken! },
+      body: JSON.stringify({ course_config: { course_id: canvasCourseId, tardy_weight } }),
+    });
+    if (refused(response)) throw new Error(`Roll Call refused the change (${response.status})`);
+  };
+  if (id === null || weight === null) return save(weight ?? defaultLateWeight);
+  try {
+    await save(Math.round((weight + (weight > 0.5 ? -0.01 : 0.01)) * 100) / 100);
+  } finally {
+    // as it was, whatever became of the first save: a course is never left counting lateness differently
+    await save(weight);
+  }
+}
+// what Roll Call counts a late day as until its setting is changed
+const defaultLateWeight = 0.8;

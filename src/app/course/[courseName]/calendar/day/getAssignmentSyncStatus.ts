@@ -73,6 +73,8 @@ export interface SyncDescription {
 
 export type ItemSyncStatus = {
   status: "localOnly" | "incomplete" | "published";
+  /** The item's HoldChangesUntil while that day is to come (see heldUntil): what differs is meant for later, and isn't sent with the rest. */
+  held?: string;
   /** The first difference's message (kept for the calendar tooltip and tests). */
   message: string;
   differences: SyncField[];

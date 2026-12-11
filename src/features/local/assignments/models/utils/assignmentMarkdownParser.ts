@@ -6,7 +6,7 @@ import {
 import { AssignmentSubmissionType } from "../assignmentSubmissionType";
 import { AssignmentScheduleEntry, LocalAssignment } from "../localAssignment";
 import { RubricItem, RubricRating } from "../rubricItem";
-import { extractDateForOrdering, extractLabelValue } from "./markdownUtils";
+import { extractDateForOrdering, extractHold, extractLabelValue } from "./markdownUtils";
 import { getDateOnlyMarkdownString } from "../../../utils/timeUtils";
 
 const parseFileUploadExtensions = (input: string) => {
@@ -254,6 +254,7 @@ export const assignmentMarkdownParser = {
       lockAt: lockAt,
       rubric: rubric,
       description: description,
+      ...extractHold(settingsString),
     };
     if (dateForOrdering) assignment.dateForOrdering = dateForOrdering;
     if (classroom50Slug) {

@@ -276,6 +276,26 @@ time("into Canvas");
   await ctx.close();
 }
 
+{
+  // Update in Canvas from the editor's footer: the module list shows the quiz in sync again, with Compare never opened
+  const { ctx, page } = await newPage();
+  const quizFile = `${course}/02 - Basics/quizzes/Quiz 1.md`;
+  const needSync = async () => Number((await page.getByRole("button", { name: /need sync/ }).innerText()).match(/\d+/)?.[0] ?? 0);
+  await page.goto(`${base}/course/Walkthrough/modules/${M}/quiz/Quiz%201?panes=m,e`, { waitUntil: "load" });
+  await expandModules(page);
+  await page.getByRole("button", { name: /need sync/ }).waitFor();
+  await waitFor(page, async () => (await needSync()) === 0, 30000);
+  await fs.writeFile(quizFile, (await fs.readFile(quizFile, "utf-8")).replace(/What is \d \+ \d\?/, "What is 1 + 5?"));
+  const differs = await waitFor(page, async () => (await needSync()) === 1, 40000);
+  check("a quiz edited in its file shows in the module list as needing sync", differs !== undefined, `need sync: ${await needSync()}`);
+  page.once("dialog", (d) => d.accept());
+  await page.locator("button", { hasText: "Update in Canvas" }).last().click();
+  const updated = await waitFor(page, async () => (await canvas("__state")).questions[(await canvas("__state")).quizzes.find((q) => q.title === "Quiz 1").id].some((q) => q.question_text.includes("1 + 5")), 30000);
+  const insync = await waitFor(page, async () => (await needSync()) === 0, 30000);
+  check("after Update in Canvas the module list shows it in sync, without Compare with Canvas being opened", updated !== undefined && insync !== undefined, `Canvas updated after ${updated} ms; need sync: ${await needSync()}`);
+  await ctx.close();
+}
+
 time("quiz questions one at a time");
 {
   // a small window still fits the item's editor and preview beside the modules

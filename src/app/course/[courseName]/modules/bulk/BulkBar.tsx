@@ -1,13 +1,14 @@
 "use client";
-import { ReactNode, useState } from "react";
-import Modal, { ModalControl, useModal } from "@/components/Modal";
-import { showErrorToast } from "@/app/MyToaster";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { useItemSyncStatus } from "../../calendar/day/useItemSyncStatus";
 import { useModuleNamesQuery } from "@/features/local/modules/localCourseModuleHooks";
-import { sendEach, settled, updateEach } from "./rules";
-import { FilterArea } from "./FilterArea";
-import { keyOf, ModuleItemRef, useModuleSelection } from "./moduleSelection";
 import { useEachKind } from "../../itemKinds";
+import { useCourseContext } from "../../context/courseContext";
+import Modal, { ModalControl, useModal } from "@/components/Modal";
+import { showErrorToast } from "@/app/MyToaster";
+import { ofItsCourse, sendEach, settled, types, updateEach } from "./rules";
+import { FilterArea } from "./FilterArea";
+import { CourseHands, keyOf, ModuleItemRef, useModuleList, useModuleSelection } from "./moduleSelection";
 import { ReviewDialog } from "./ReviewDialog";
 
 const BarButton = (props: { onClick: () => void; children: ReactNode }) => (
@@ -24,24 +25,25 @@ const danger = `${menuButton} bg-rose-900/30 hover:bg-rose-950 text-rose-50 bord
 export function BulkBar() {
   const selection = useModuleSelection();
   // each item's own right-click actions, as its kind does them
-  const send = useEachKind((kind) => kind.useSendToCanvas());
-  const remove = useEachKind((kind) => kind.useRemoveUnpublished());
-  const addOrUpdate = (ref: ModuleItemRef) => send[ref.type](ref);
-  const removeUnpublished = (ref: ModuleItemRef) => remove[ref.type](ref);
-  const { statusOf, ready } = useItemSyncStatus();
-  const { data: moduleNames } = useModuleNamesQuery();
-  const counted = settled(ready, moduleNames, selection.reportedModules);
+  const { courses } = selection;
+  const addOrUpdate = (ref: ModuleItemRef) => ofItsCourse(courses, ref).send[ref.type](ref);
+  const removeUnpublished = (ref: ModuleItemRef) => ofItsCourse(courses, ref).remove[ref.type](ref);
+  const statusOf = (r: ModuleItemRef) => ofItsCourse(courses, r).statusOf(r.type, r.item, r.moduleName);
+  const counted = settled(selection.listed, courses, selection.reportedModules);
   const review = useModal();
   const [reviewing, setReviewing] = useState<ModuleItemRef[]>([]);
   const [progress, setProgress] = useState<string>();
 
-  const { selected, visible } = selection;
-  const unpublished = selected.filter((r) => statusOf(r.type, r.item, r.moduleName).unpublished);
+  const { visible } = selection;
+  // a course on its way out of the list (the term view being left) has no say: its items are unchecked as it goes
+  const selected = selection.selected.filter((r) => Object.hasOwn(courses, r.courseName));
+  const unpublished = selected.filter((r) => statusOf(r).unpublished);
   const names = (refs: ModuleItemRef[]) => refs.map((r) => r.item.name).join(", ");
   const visibleChecked = visible.filter(selection.isSelected).length;
 
   // one item at a time; the ones that fail stay checked, to try again
-  const problemOf = (r: ModuleItemRef) => statusOf(r.type, r.item, r.moduleName).problem;
+  // nor is an item whose changes are held for later (see heldUntil): it is sent from its own page, or once its day has come
+  const problemOf = (r: ModuleItemRef) => statusOf(r).problem ?? (statusOf(r).held && `held until ${statusOf(r).held}`);
   const run = async (doing: string, refs: ModuleItemRef[], action: (r: ModuleItemRef) => Promise<unknown>, each = updateEach<ModuleItemRef>) => {
     const show = (done: number) => setProgress(`${doing} ${done + 1} of ${refs.length}…`);
     show(0);
@@ -121,10 +123,41 @@ export function BulkBar() {
       <ReviewDialog
         control={review}
         items={reviewing}
+        statusOf={statusOf}
         selectedCount={selected.length}
         // an item with a problem (see ItemSyncStatus.problem) is left out, and stays checked
         onSend={() => run("Adding/updating", selected, addOrUpdate, (refs, send, onProgress) => sendEach(refs, problemOf, send, onProgress))}
       />
     </div>
   );
+}
+
+/**
+ * A course's part of the list: placed inside the course's providers, it hands
+ * the list what the bar needs to act on that course's items (see CourseHands).
+ */
+export function CourseInList() {
+  const { courseName } = useCourseContext();
+  const { join } = useModuleList();
+  const send = useEachKind((kind) => kind.useSendToCanvas());
+  const remove = useEachKind((kind) => kind.useRemoveUnpublished());
+  const { statusOf, ready } = useItemSyncStatus();
+  const { data: moduleNames } = useModuleNamesQuery();
+  const hands = useRef<CourseHands>(undefined);
+  useEffect(() => {
+    hands.current = { send, remove, statusOf, ready, moduleNames };
+  });
+  // told again only when what the bar shows may differ: the statuses change with ready and the queries behind them
+  useEffect(() => {
+    join(courseName, {
+      send: Object.fromEntries(types.map(({ type }) => [type, (r: ModuleItemRef) => hands.current!.send[type](r)])) as CourseHands["send"],
+      remove: Object.fromEntries(types.map(({ type }) => [type, (r: ModuleItemRef) => hands.current!.remove[type](r)])) as CourseHands["remove"],
+      statusOf: (...args) => hands.current!.statusOf(...args),
+      ready,
+      moduleNames,
+    });
+    return () => join(courseName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [join, courseName, ready, moduleNames.join("\n")]);
+  return null;
 }

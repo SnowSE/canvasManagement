@@ -171,6 +171,16 @@ describe("the sign-in's limits, each held by a test (found unheld by mutation te
     await expect(openRollCall(launchUrl, failed.send)).rejects.toThrow("(500)");
     expect([...moved.calls, ...failed.calls].some((c) => c.method === "POST")).toBe(false);
   });
+  it("goes on from the student's page, shown to a teacher who is also a student of the course, to the course's section; from no other page", async () => {
+    const asStudent = launch({
+      [`GET ${rollCall}/canvas_oauth?code=x`]: () => redirect(`${rollCall}/courses/7001/students/100201`),
+      [`GET ${rollCall}/courses/7001/students/100201`]: () => page('<meta name="csrf-token" content="student" />'),
+      [`GET ${rollCall}/courses/7001`]: () => redirect(`${rollCall}/sections/8001`),
+    });
+    expect(await openRollCall(launchUrl, asStudent.send)).toMatchObject({ sectionId: "8001", csrfToken: "tok&1" });
+    const elsewhere = launch({ [`GET ${rollCall}/canvas_oauth?code=x`]: () => redirect(`${rollCall}/courses/7001/students/100201/edit`), [`GET ${rollCall}/courses/7001/students/100201/edit`]: () => page("") });
+    await expect(openRollCall(launchUrl, elsewhere.send)).rejects.toThrow("stopped at");
+  });
   it("is signed in only on Roll Call's section page, answered in full", async () => {
     const onCanvas = launch({ [`GET ${rollCall}/canvas_oauth?code=x`]: () => redirect(`${canvas}/sections/8001`), [`GET ${canvas}/sections/8001`]: () => page("") });
     await expect(openRollCall(launchUrl, onCanvas.send)).rejects.toThrow(`stopped at ${canvasHost}/sections/8001 (200)`);

@@ -14,3 +14,12 @@ export const extractLabelValue = (input: string, label: string) => {
 
   return "";
 };
+
+// HoldChangesUntil, a header line of any item: read by every kind, and
+// written back by every kind, so that moving or renaming an item keeps it.
+export const extractHold = (settings: string) => {
+  const holdChangesUntil = extractLabelValue(settings, "HoldChangesUntil");
+  return holdChangesUntil ? { holdChangesUntil } : {};
+};
+export const holdLines = ({ holdChangesUntil }: { holdChangesUntil?: string }) =>
+  holdChangesUntil ? [`HoldChangesUntil: ${holdChangesUntil}`] : [];

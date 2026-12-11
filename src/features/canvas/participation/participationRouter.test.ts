@@ -15,3 +15,14 @@ describe("participation.mark", () => {
     expect(asked).not.toHaveBeenCalled();
   });
 });
+
+describe("participation.setPoints", () => {
+  it("refuses, before asking anything of Canvas, what could not be points", async () => {
+    const call = createCallerFactory(participationRouter)({});
+    const asked = vi.spyOn(reader, "changeRollCall");
+    await expect(call.setPoints({ courseName: "Any", points: -1 })).rejects.toThrow();
+    await expect(call.setPoints({ courseName: "Any", points: "50" as never })).rejects.toThrow();
+    await expect(call.setPoints({ courseName: "Any", points: Number.NaN })).rejects.toThrow();
+    expect(asked).not.toHaveBeenCalled();
+  });
+});

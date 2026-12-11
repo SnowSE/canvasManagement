@@ -1,6 +1,8 @@
 "use client";
 import { viewClick } from "@/components/panes/viewClick";
-import { ReactNode, useMemo } from "react";
+import { listenForPaneKeys } from "@/components/panes/paneKeys";
+import { useGlobalSettingsQuery } from "@/features/local/globalSettings/globalSettingsHooks";
+import { ReactNode, useEffect, useMemo } from "react";
 import { useMatches, useRouter, useRouterState } from "@tanstack/react-router";
 import { ViewIcons } from "@/components/panes/ViewIcons";
 import { openPopOut, popOutUrl } from "./popOut";
@@ -37,13 +39,16 @@ import { CourseNavigation } from "../CourseNavigation";
 export function CourseFrame({ children }: { children: ReactNode }) {
   const { courseName } = useCourseContext();
   const { data: settings } = useLocalCourseSettingsQuery();
-  const urlItem = useCurrentItem();
+  const urlItem = useCurrentItem(courseName);
   const onCoursePage = useMatches().some((m) => m.routeId === "/course/$courseName/");
   const item = useMemo((): CurrentItem | undefined => {
     if (urlItem || !onCoursePage) return urlItem;
     const lectureDay = settings && defaultLectureDay(settings, new Date());
     return lectureDay ? { kind: "lecture", lectureDay } : undefined;
   }, [urlItem, onCoursePage, settings]);
+  // the opt-in navigation keys, outside the editor: Ctrl+O to the next pane, Ctrl+H/J/K/L to scroll
+  const navigationKeys = useGlobalSettingsQuery().data.editor?.navigationKeys === "on";
+  useEffect(() => (navigationKeys ? listenForPaneKeys() : undefined), [navigationKeys]);
   const [topPinned] = usePinned(topPin);
   const { added, views: prefs } = usePanes();
   // the catalogue's pane of each view, then the copies added (see paneActions.add), each with its view's spec

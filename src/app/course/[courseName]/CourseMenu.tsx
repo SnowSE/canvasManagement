@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { showWholeTerm } from "./context/wholeTerm";
 import { useLocalCoursesSettingsQuery } from "@/features/local/course/localCoursesHooks";
 import { getTermName, groupByStartDate } from "@/features/local/utils/timeUtils";
 import { getCourseUrl } from "@/services/urlUtils";
@@ -40,6 +41,7 @@ export function CourseMenu({ courseName }: { courseName: string }) {
 function CoursesByTerm({ courseName, onPick }: { courseName: string; onPick: () => void }) {
   const { data: allSettings } = useLocalCoursesSettingsQuery();
   const byStart = groupByStartDate(allSettings);
+  const navigate = useNavigate();
   const currentTerm = Object.keys(byStart).find((start) =>
     byStart[start].some((c) => c.name === courseName),
   );
@@ -52,7 +54,15 @@ function CoursesByTerm({ courseName, onPick }: { courseName: string; onPick: () 
         className="group border-b border-slate-800 last:border-b-0"
         open={start === currentTerm}
       >
-        <summary className="list-none">
+        <summary
+          className="list-none"
+          title="Double-click: every course of the term in Modules and Participation"
+          onDoubleClick={() => {
+            showWholeTerm(true);
+            if (start !== currentTerm) void navigate({ to: getCourseUrl(byStart[start][0].name) });
+            onPick();
+          }}
+        >
           <SectionTitle title={getTermName(start)} />
         </summary>
         <div className="pb-2 ps-5 flex flex-col">

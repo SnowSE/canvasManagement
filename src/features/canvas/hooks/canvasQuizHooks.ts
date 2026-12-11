@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { requireDatesInOrder } from "@/features/local/utils/timeUtils";
 import {
   useAddToCanvasModule,
@@ -48,21 +48,32 @@ export const useCanvasQuizzesQuery = () => {
 
 /**
  * After the app changed a quiz in Canvas: reads that one back into the cached
- * list, and lets its questions be read again when next shown.
+ * list, and its questions with it, so that its status is right at once wherever it shows.
  */
+export async function refreshCanvasQuiz(queryClient: QueryClient, canvasCourseId: number, canvasQuizId: number) {
+  queryClient.setQueryData(canvasQuizKeys.quizzes(canvasCourseId), upsert(byId, await canvasQuizService.get(canvasCourseId, canvasQuizId)));
+  await rereadQuestions(queryClient, canvasCourseId, canvasQuizId);
+}
+
+/**
+ * A quiz's questions in Canvas, read again now. Marking them stale would not do: the module list's status only
+ * listens for them (see CalendarQuizQuestionsProvider), so it would show the quiz as differing until some page
+ * that asks for them (Compare with Canvas) was opened.
+ */
+const rereadQuestions = async (queryClient: QueryClient, canvasCourseId: number, canvasQuizId: number) => {
+  const queryKey = canvasQuizKeys.questions(canvasCourseId, canvasQuizId);
+  // a read already on its way (the calendar's queue reaching this quiz) was asked before the change: dropped, or
+  // it would be taken as this one and leave the quiz showing as differing
+  await queryClient.cancelQueries({ queryKey });
+  return queryClient.fetchQuery({ queryKey, queryFn: () => canvasQuizService.getQuizQuestions(canvasCourseId, canvasQuizId), staleTime: 0 });
+};
+
 export const useRefreshCanvasQuiz = () => {
   const { data: settings } = useLocalCourseSettingsQuery();
   const queryClient = useQueryClient();
-  return async (canvasQuizId: number) => {
-    queryClient.setQueryData(
-      canvasQuizKeys.quizzes(settings.canvasId),
-      upsert(byId, await canvasQuizService.get(settings.canvasId, canvasQuizId)),
-    );
-    queryClient.invalidateQueries({ queryKey: canvasQuizKeys.questions(settings.canvasId, canvasQuizId) });
-  };
+  return (canvasQuizId: number) => refreshCanvasQuiz(queryClient, settings.canvasId, canvasQuizId);
 };
 
-/** A quiz's questions as Canvas has them, in quiz order. */
 export const useCanvasQuizQuestionsQuery = (canvasQuizId: number | undefined) => {
   const { data: settings } = useLocalCourseSettingsQuery();
 
@@ -286,7 +297,7 @@ export const useSendQuestionToCanvasMutation = () => {
         if (!window.confirm(submissionWarning(versions.reduce((sum, v) => sum + v.attempts, 0), what))) return false;
       }
       await canvasQuizService.sendQuestion(settings.canvasId, canvasQuiz.id, quiz, publishSettings, sending, canvasQuestions);
-      await queryClient.invalidateQueries({ queryKey: canvasQuizKeys.questions(settings.canvasId, canvasQuiz.id) });
+      await rereadQuestions(queryClient, settings.canvasId, canvasQuiz.id);
       const sent = `Sent to Canvas: ${what} in "${quiz.name}".`;
       if (canvasQuiz.published)
         showActionNeededToast(

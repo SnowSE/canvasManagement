@@ -1,6 +1,7 @@
 import { AssignmentSubmissionType } from "../assignmentSubmissionType";
 import { LocalAssignment } from "../localAssignment";
 import { RubricItem } from "../rubricItem";
+import { holdLines } from "./markdownUtils";
 
 const pointsLabel = (points: number) => (points > 1 || points < -1 ? "pts" : "pt");
 
@@ -62,6 +63,7 @@ const settingsToMarkdown = (assignment: LocalAssignment) => {
     ...(assignment.dateForOrdering
       ? [`DateForOrdering: ${assignment.dateForOrdering}`]
       : []),
+    ...holdLines(assignment),
     `AssignmentGroupName: ${assignment.localAssignmentGroupName}`,
     ...groupLines,
     ...scheduleLines,

@@ -1,14 +1,15 @@
 import { createFileRoute, Outlet, retainSearchParams } from "@tanstack/react-router";
-import CourseContextProvider from "@/app/course/[courseName]/context/CourseContextProvider";
+import { CourseProviders } from "@/app/course/[courseName]/context/CourseProviders";
 import { Suspense, useEffect } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { warmEditor } from "@/components/editor/MonacoEditor";
-import DraggingContextProvider from "@/app/course/[courseName]/context/drag/DraggingContextProvider";
-import { DragStyleContextProvider } from "@/app/course/[courseName]/context/drag/dragStyleContext";
-import CalendarItemsContextProvider from "@/app/course/[courseName]/context/CalendarItemsContextProvider";
-import { SyncStatusProvider } from "@/app/course/[courseName]/calendar/day/useItemSyncStatus";
-import CalendarQuizQuestionsProvider from "@/app/course/[courseName]/context/CalendarQuizQuestionsProvider";
 import { useAllModulesFiles } from "@/features/local/files/fileHooks";
+import { useCourseContext } from "@/app/course/[courseName]/context/courseContext";
+import { useLocalCoursesSettingsQuery } from "@/features/local/course/localCoursesHooks";
+import { termCourseNames } from "@/features/local/utils/timeUtils";
+import { readCourseAhead } from "@/features/local/modules/readAhead";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { CourseFrameWithPanes as CourseFrame } from "@/app/course/[courseName]/panes/CourseFrame";
 
 export const Route = createFileRoute("/course/$courseName")({
@@ -30,30 +31,18 @@ function CourseLayout() {
   }
   return (
     <Suspense>
-      <CourseContextProvider localCourseName={decodedCourseName}>
-        {/* the calendar, the module list and an item's editor show the same
-            items with the same status against Canvas; held here so the
-            statuses, drags and panes carry over from page to page */}
-        <DragStyleContextProvider>
-          <DraggingContextProvider>
-            <CalendarItemsContextProvider>
-              <CalendarQuizQuestionsProvider>
-                <SyncStatusProvider>
-                  {/* its own boundary: the fetch starts with the page without holding it */}
-                  <ErrorBoundary fallback={null}>
-                    <Suspense>
-                      <WarmUp />
-                    </Suspense>
-                  </ErrorBoundary>
-                  <CourseFrame>
-                    <Outlet />
-                  </CourseFrame>
-                </SyncStatusProvider>
-              </CalendarQuizQuestionsProvider>
-            </CalendarItemsContextProvider>
-          </DraggingContextProvider>
-        </DragStyleContextProvider>
-      </CourseContextProvider>
+      {/* held here so the statuses, drags and panes carry over from page to page */}
+      <CourseProviders courseName={decodedCourseName}>
+        {/* its own boundary: the fetch starts with the page without holding it */}
+        <ErrorBoundary fallback={null}>
+          <Suspense>
+            <WarmUp />
+          </Suspense>
+        </ErrorBoundary>
+        <CourseFrame>
+          <Outlet />
+        </CourseFrame>
+      </CourseProviders>
     </Suspense>
   );
 }
@@ -66,5 +55,22 @@ const WarmUp = () => {
     const id = (window.requestIdleCallback ?? setTimeout)(warmEditor);
     return () => (window.cancelIdleCallback ?? clearTimeout)(id);
   }, []);
+  // then the files of the term's other courses, one course at a time: a course of the term,
+  // or the whole term in one list, is at hand when it is asked for
+  const { courseName } = useCourseContext();
+  const { data: allSettings } = useLocalCoursesSettingsQuery();
+  const others = termCourseNames(allSettings, courseName).filter((name) => name !== courseName).join("\n");
+  const queryClient = useQueryClient();
+  const trpc = useTRPC();
+  useEffect(() => {
+    let left = false;
+    void (async () => {
+      for (const name of others ? others.split("\n") : []) if (!left) await readCourseAhead(queryClient, trpc, name).catch(() => {});
+    })();
+    return () => {
+      left = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- trpc is the app's one client
+  }, [others, queryClient]);
   return null;
 };

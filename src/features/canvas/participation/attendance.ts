@@ -184,5 +184,44 @@ export function chosenAfterMark(chosen: Cell | undefined, sent: Cell, ids: strin
   return movesOn && next ? { studentId: next, day: sent.day } : chosen;
 }
 
-/** Whether a mark for `day` asks for a past day by name: only with past days unlocked (see markRefusal), never for today. */
-export const asksPastDay = (day: string, today: string, pastUnlocked: boolean) => pastUnlocked && day !== today;
+
+/**
+ * Whether a change to `day` is one to a past day, which the server takes only when told so
+ * (see markRefusal): the pane says "a past day" beside what it is about to change.
+ */
+export const asksPastDay = (day: string, today: string) => day !== today;
+
+/** A student of one course among several shown together: the same person in two courses is two students. */
+export const studentIn = (course: string, id: string | number) => `${course}/${id}`;
+
+/**
+ * Several courses' attendance as one: every class day any of them had, in
+ * order, each holding the students of the courses that met that day (see studentIn).
+ */
+export function together(courses: { course: string; days: DayAttendance[] }[]): DayAttendance[] {
+  const byDay = new Map<string, DayAttendance>();
+  for (const { course, days } of courses)
+    for (const { day, marks, badges, unmarked } of days) {
+      const all = byDay.get(day) ?? { day, marks: {}, badges: {}, unmarked: [] };
+      const named = <T,>(by: Record<string, T> = {}) => Object.fromEntries(Object.entries(by).map(([id, value]) => [studentIn(course, id), value]));
+      byDay.set(day, {
+        day,
+        marks: { ...all.marks, ...named(marks) },
+        badges: { ...all.badges, ...named(badges) },
+        unmarked: [...(all.unmarked ?? []), ...(unmarked ?? []).map((id) => studentIn(course, id))],
+      });
+    }
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/**
+ * How long until Roll Call is asked for its assignment again by itself, after `asked` such askings found none: every
+ * three minutes for half an hour (it has made none for some twenty minutes after its assignment was deleted), then
+ * no more until Set up attendance is clicked again.
+ */
+export const asksAgainIn = (asked: number): number | undefined => (asked < 10 ? 3 * 60 * 1000 : undefined);
+
+export const rollCallOrigin = "https://rollcall.instructure.com";
+/** Roll Call's own assignment among a course's in Canvas: known by the tool it opens, not by its name. */
+export const rollCallAmong = <A extends { external_tool_tag_attributes?: { url?: string } }>(assignments: A[]) =>
+  assignments.find((a) => a.external_tool_tag_attributes?.url?.startsWith(rollCallOrigin + "/"));

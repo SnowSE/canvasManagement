@@ -80,6 +80,7 @@ export const ItemInDay: FC<{
           // about to open) tooltip would sit over the days being dropped on
           hideTooltip();
           const draggableItem: DraggableItem = {
+            courseName,
             type,
             item,
             sourceModuleName: moduleName,

@@ -2,6 +2,7 @@ import type { IModuleItem } from "@/features/local/modules/IModuleItem";
 import { byOrderingDate } from "@/features/local/modules/moduleItemOrder";
 import type { ItemSyncStatus } from "./calendar/day/getAssignmentSyncStatus";
 import type { ItemKindDef } from "./itemKind";
+import { heldUntil } from "@/features/local/utils/timeUtils";
 
 // What the pages that show any item do with the kinds, whatever the kinds
 // are: each rule takes what the kinds say (see ItemKindDef) and names none.
@@ -33,7 +34,12 @@ export const arrangeItems = <K extends string, I extends { type: K; item: IModul
  * nothing is claimed of it until Canvas has answered for its kind. `ready`
  * once it has for every kind.
  */
-export const statusesOf = <K extends string>(statusOfKind: Record<K, ReturnType<ItemKindDef["useStatusOf"]>>) => ({
+export const statusesOf = <K extends string>(statusOfKind: Record<K, ReturnType<ItemKindDef["useStatusOf"]>>, now = new Date()) => ({
   ready: Object.values(statusOfKind).every(Boolean),
-  statusOf: (type: K, item: IModuleItem, moduleName: string) => statusOfKind[type]?.(item, moduleName) ?? CHECKING,
+  statusOf: (type: K, item: IModuleItem, moduleName: string): ItemSyncStatus => {
+    const status = statusOfKind[type]?.(item, moduleName) ?? CHECKING;
+    const held = heldUntil(item, now);
+    // whatever kind it is: a held item says so beside its kind's word
+    return held ? { ...status, held } : status;
+  },
 });

@@ -3,7 +3,9 @@ import { verifyDateOrThrow } from "@/features/local/utils/timeUtils";
 import { z } from "zod";
 import {
   extractDateForOrdering,
+  extractHold,
   extractLabelValue,
+  holdLines,
 } from "../assignments/models/utils/markdownUtils";
 
 export interface LocalCoursePage extends IModuleItem {
@@ -13,6 +15,7 @@ export interface LocalCoursePage extends IModuleItem {
   // on update, true puts the page on the course front page and false takes
   // it off; left out, the front page isn't touched
   addToHome?: boolean;
+  holdChangesUntil?: string;
 }
 
 export const zodLocalCoursePage = z.object({
@@ -20,6 +23,7 @@ export const zodLocalCoursePage = z.object({
   text: z.string().describe("Page content in markdown or HTML"),
   dueAt: z.string().describe("Date used for ordering the page"),
   addToHome: z.boolean().optional(),
+  holdChangesUntil: z.string().optional(),
 });
 
 export const localPageMarkdownUtils = {
@@ -31,6 +35,7 @@ export const localPageMarkdownUtils = {
     const settingsMarkdown =
       `DateForOrdering: ${printableDueDate}\n` +
       (page.addToHome === undefined ? "" : `AddToHome: ${page.addToHome}\n`) +
+      holdLines(page).map((line) => line + "\n").join("") +
       "---\n";
     return settingsMarkdown + page.text;
   },
@@ -51,6 +56,7 @@ export const localPageMarkdownUtils = {
       dueAt,
       text,
       ...(addToHome && { addToHome: addToHome === "true" }),
+      ...extractHold(rawSettings),
     };
     return page;
   },

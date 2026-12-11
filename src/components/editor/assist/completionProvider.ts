@@ -37,6 +37,7 @@ const keySuggestions: Record<
     { key: "LockAt", insert: "LockAt: ", opensList: false, detail: "when submissions close" },
     { key: "DueAt", insert: "DueAt: ", opensList: false, detail: "due date and time" },
     { key: "DateForOrdering", insert: "DateForOrdering: ", opensList: false, detail: "orders it ahead of its other dates" },
+    { key: "HoldChangesUntil", insert: "HoldChangesUntil: ", opensList: false, detail: "its changes wait until this day (not counted or sent before)" },
     { key: "AssignmentGroupName", insert: "AssignmentGroupName: ", opensList: true, detail: "grading category" },
     { key: "GroupSet", insert: "GroupSet: ", opensList: true, detail: "student groups (group assignment)" },
     { key: "GradeIndividually", insert: "GradeIndividually: ", opensList: true, detail: "each group member graded separately" },
@@ -51,6 +52,7 @@ const keySuggestions: Record<
     { key: "LockAt", insert: "LockAt: ", opensList: false, detail: "" },
     { key: "DueAt", insert: "DueAt: ", opensList: false, detail: "" },
     { key: "DateForOrdering", insert: "DateForOrdering: ", opensList: false, detail: "orders it ahead of its other dates" },
+    { key: "HoldChangesUntil", insert: "HoldChangesUntil: ", opensList: false, detail: "its changes wait until this day (not counted or sent before)" },
     { key: "Password", insert: "Password: ", opensList: false, detail: "" },
     { key: "ShuffleAnswers", insert: "ShuffleAnswers: ", opensList: true, detail: "" },
     { key: "ShowCorrectAnswers", insert: "ShowCorrectAnswers: ", opensList: true, detail: "" },
@@ -62,6 +64,7 @@ const keySuggestions: Record<
   ],
   page: [
     { key: "DateForOrdering", insert: "DateForOrdering: ", opensList: false, detail: "" },
+    { key: "HoldChangesUntil", insert: "HoldChangesUntil: ", opensList: false, detail: "its changes wait until this day (not counted or sent before)" },
     { key: "AddToHome", insert: "AddToHome: ", opensList: true, detail: "show it on the course home page" },
   ],
 };

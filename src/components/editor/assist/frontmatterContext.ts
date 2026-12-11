@@ -39,6 +39,7 @@ export const DATE_KEYS = [
   "UnlockAt",
   "DateForOrdering",
   "DueDateForOrdering",
+  "HoldChangesUntil",
 ];
 
 const keyWithValue = /^([A-Za-z][A-Za-z0-9]*):(\s*)(.*)$/;

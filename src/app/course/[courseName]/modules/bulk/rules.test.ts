@@ -1,7 +1,7 @@
 import type { ItemKind } from "@/features/local/course/courseItemTypes";
 import type { Kind } from "./rules";
 import { describe, it, expect, vi } from "vitest";
-import { contentsOf, matches, passesContents, searchContents, onlyShown, kindsOf, sendEach, settled, toggleAll, updateEach } from "./rules";
+import { contentsOf, matches, passesContents, searchContents, onlyShown, kindsOf, ofItsCourse, sendEach, settled, toggleAll, updateEach } from "./rules";
 
 const status = (s: {
   status?: "localOnly" | "incomplete" | "published";
@@ -26,10 +26,19 @@ describe("kindsOf", () => {
 
 describe("settled", () => {
   it("waits for Canvas's answer and for every module to have counted", () => {
-    expect(settled(false, ["01", "02"], ["01", "02"])).toBe(false);
-    expect(settled(true, ["01", "02"], ["01"])).toBe(false);
-    expect(settled(true, ["01", "02"], ["01", "02"])).toBe(true);
-    expect(settled(true, [], [])).toBe(true);
+    const one = (ready: boolean, moduleNames: string[], reported: string[]) => settled(["A"], { A: { ready, moduleNames } }, reported);
+    expect(one(false, ["01", "02"], ["A/01", "A/02"])).toBe(false);
+    expect(one(true, ["01", "02"], ["A/01"])).toBe(false);
+    expect(one(true, ["01", "02"], ["A/01", "A/02"])).toBe(true);
+    expect(one(true, [], [])).toBe(true);
+  });
+  it("waits for every course of a term, each with its own modules of the same names", () => {
+    const term = { A: { ready: true, moduleNames: ["01"] }, B: { ready: true, moduleNames: ["01"] } };
+    expect(settled(["A", "B"], term, ["A/01"])).toBe(false);
+    expect(settled(["A", "B"], term, ["A/01", "B/01"])).toBe(true);
+    expect(settled(["A", "B"], { ...term, B: { ready: false, moduleNames: ["01"] } }, ["A/01", "B/01"])).toBe(false);
+    // a course still loading hasn't joined the list yet
+    expect(settled(["A", "B"], { A: term.A }, ["A/01"])).toBe(false);
   });
 });
 
@@ -159,5 +168,34 @@ describe("the contents search, run when asked rather than on every edit", () => 
   });
   it("passes everything when there is no search", () => {
     expect(passesContents(undefined, "assignment", "Day 1")).toBe(true);
+  });
+});
+
+describe("a checked item's course", () => {
+  it("is the one that acts on it, whichever other courses share the list", async () => {
+    const A = { send: vi.fn(async () => "A") };
+    const B = { send: vi.fn(async () => "B") };
+    const day1 = (courseName: string) => ({ courseName, moduleName: "01 - Intro", item: { name: "Day 1" } });
+    // sent as the bar sends: one at a time, each by its own course
+    const refs = [day1("B"), day1("A"), day1("B")];
+    await updateEach(refs, (ref) => ofItsCourse({ A, B }, ref).send(), () => {});
+    expect(A.send).toHaveBeenCalledTimes(1);
+    expect(B.send).toHaveBeenCalledTimes(2);
+  });
+  it("is never another course when its own has left the list", () => {
+    expect(() => ofItsCourse({ A: {} }, { courseName: "B" })).toThrow("B is not in the list");
+    expect(() => ofItsCourse({ A: {} }, { courseName: "toString" })).toThrow();
+  });
+});
+
+describe("an item whose changes are held for later", () => {
+  it("is counted as held, not as to add or to sync, so the lines still add up", () => {
+    expect(kindsOf(status({ differences: 2 }))).toEqual(["needsSync"]);
+    expect(kindsOf({ ...status({ differences: 2 }), held: "01/11/2027" })).toEqual(["held"]);
+    expect(kindsOf({ ...status({ status: "localOnly" }), held: "01/11/2027" })).toEqual(["held"]);
+  });
+  it("is not counted as held when nothing differs, and its errors and being unpublished still show", () => {
+    expect(kindsOf({ ...status({}), held: "01/11/2027" })).toEqual([]);
+    expect(kindsOf({ ...status({ differences: 1, unpublished: true, problem: "dates" }), held: "01/11/2027" })).toEqual(["held", "unpublished", "withErrors"]);
   });
 });

@@ -181,3 +181,18 @@ export function groupByStartDate(courses: LocalCourseSettings[]): {
     },
   );
 }
+
+/** The names of the courses that start the day this one does: its term. */
+export const termCourseNames = (courses: LocalCourseSettings[], courseName: string) =>
+  (Object.values(groupByStartDate(courses)).find((term) => term.some((c) => c.name === courseName)) ?? [])
+    .map((c) => c.name);
+
+/**
+ * The day an item's changes are held until, while that day is still to come:
+ * what its file says differently from Canvas is meant for later (next term)
+ * and is not counted as needing to be sent, or sent with the rest.
+ */
+export const heldUntil = (item: { holdChangesUntil?: string }, now: Date) => {
+  const until = item.holdChangesUntil && getDateFromString(item.holdChangesUntil);
+  return until && now < until ? item.holdChangesUntil : undefined;
+};

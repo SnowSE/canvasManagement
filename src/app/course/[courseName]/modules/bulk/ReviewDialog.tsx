@@ -2,6 +2,9 @@
 import Modal, { ModalControl } from "@/components/Modal";
 import { useItemSyncStatus } from "../../calendar/day/useItemSyncStatus";
 import { SyncDifferencesTooltip } from "../../calendar/day/itemInDay/SyncDifferencesTooltip";
+import CourseContextProvider from "../../context/CourseContextProvider";
+
+type ItemStatus = ReturnType<ReturnType<typeof useItemSyncStatus>["statusOf"]>;
 import { keyOf, ModuleItemRef, useModuleSelection } from "./moduleSelection";
 
 /**
@@ -14,21 +17,25 @@ export function ReviewDialog({
   control,
   items,
   selectedCount,
+  statusOf,
   onSend,
 }: {
   control: ModalControl;
   items: ModuleItemRef[];
+  statusOf: (ref: ModuleItemRef) => ItemStatus;
   selectedCount: number;
   onSend: () => void;
 }) {
-  const { statusOf } = useItemSyncStatus();
   return (
     <Modal modalControl={control} modalWidth="w-150">
       {({ closeModal }) => (
         <div className="flex flex-col gap-3 max-h-[70vh]">
           <div className="overflow-y-auto flex flex-col gap-3">
             {items.map((ref) => (
-              <ReviewedItem key={keyOf(ref)} item={ref} status={statusOf(ref.type, ref.item, ref.moduleName)} />
+              // the item's links (its compare page) are its own course's
+              <CourseContextProvider key={keyOf(ref)} localCourseName={ref.courseName}>
+                <ReviewedItem item={ref} status={statusOf(ref)} />
+              </CourseContextProvider>
             ))}
           </div>
           <div className="flex gap-2 justify-end">
@@ -58,7 +65,7 @@ function ReviewedItem({
   status,
 }: {
   item: ModuleItemRef;
-  status: ReturnType<ReturnType<typeof useItemSyncStatus>["statusOf"]>;
+  status: ItemStatus;
 }) {
   const selection = useModuleSelection();
   return (

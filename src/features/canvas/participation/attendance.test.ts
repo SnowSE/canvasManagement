@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { asksPastDay, chosenAfterMark, attendanceLine, DayAttendance, isoDay, markRefusal, marksOverwritten, nearestLine, pickAt, picked, plotted, pointAt, smoothed, stretches, studentLines } from "./attendance";
+import { together, rollCallAmong, asksAgainIn, asksPastDay, chosenAfterMark, attendanceLine, DayAttendance, isoDay, markRefusal, marksOverwritten, nearestLine, pickAt, picked, plotted, pointAt, smoothed, stretches, studentLines } from "./attendance";
 
 describe("attendanceLine", () => {
   it("is the share of marked students who came, a late one among them", () => {
@@ -226,12 +226,14 @@ describe("the cell chosen after a mark is saved", () => {
 
 describe("a mark left on the screen overnight", () => {
   const classDays = ["2026-09-02", "2026-09-04"];
-  it("is refused for what is now yesterday, when past days were never unlocked", () => {
-    expect(markRefusal(classDays, "2026-09-04", "2026-09-02", asksPastDay("2026-09-02", "2026-09-04", false))).toMatch(/past day/);
+  it("is refused for a past day that isn't said to be one", () => {
+    expect(markRefusal(classDays, "2026-09-04", "2026-09-02", false)).toMatch(/past day/);
   });
-  it("goes through for a past day unlocked, and for today either way", () => {
-    expect(markRefusal(classDays, "2026-09-04", "2026-09-02", asksPastDay("2026-09-02", "2026-09-04", true))).toBeUndefined();
-    expect(markRefusal(classDays, "2026-09-04", "2026-09-04", asksPastDay("2026-09-04", "2026-09-04", true))).toBeUndefined();
+  it("goes through for a past day, which the pane says is one, and for today", () => {
+    expect(asksPastDay("2026-09-02", "2026-09-04")).toBe(true);
+    expect(asksPastDay("2026-09-04", "2026-09-04")).toBe(false);
+    expect(markRefusal(classDays, "2026-09-04", "2026-09-02", asksPastDay("2026-09-02", "2026-09-04"))).toBeUndefined();
+    expect(markRefusal(classDays, "2026-09-04", "2026-09-04", asksPastDay("2026-09-04", "2026-09-04"))).toBeUndefined();
   });
 });
 
@@ -247,5 +249,35 @@ describe("pointing", () => {
   it("is the same picking when nothing changed, so nothing is drawn again", () => {
     const at = pointAt({}, "a");
     expect(pointAt(at, "a")).toBe(at);
+  });
+});
+
+describe("together", () => {
+  it("is every course's class days in order, the same student in two courses kept apart", () => {
+    const days = together([
+      { course: "A", days: [{ day: "2026-09-03", marks: { "100201": "present" }, badges: { "100201": [] }, unmarked: ["100202"] }] },
+      { course: "B", days: [{ day: "2026-09-02", marks: { "100201": "absent" } }, { day: "2026-09-03", marks: { "100201": "late" } }] },
+    ]);
+    expect(days).toEqual([
+      { day: "2026-09-02", marks: { "B/100201": "absent" }, badges: {}, unmarked: [] },
+      { day: "2026-09-03", marks: { "A/100201": "present", "B/100201": "late" }, badges: { "A/100201": [] }, unmarked: ["A/100202"] },
+    ]);
+    expect(studentLines(days, 1).map((s) => s.id)).toEqual(["B/100201", "A/100201", "A/100202"]);
+  });
+});
+
+describe("Roll Call's assignment among a course's", () => {
+  it("is the one that opens Roll Call, whatever it is called; none when no assignment does", () => {
+    const others = [{ id: 1 }, { id: 2, external_tool_tag_attributes: { url: "https://rollcall.instructure.com.example.com/launch" } }];
+    expect(rollCallAmong([...others, { id: 3, external_tool_tag_attributes: { url: "https://rollcall.instructure.com/launch" } }])?.id).toBe(3);
+    expect(rollCallAmong(others)).toBeUndefined();
+  });
+});
+
+describe("asking Roll Call again for its assignment, unasked", () => {
+  it("is every three minutes for half an hour, then stops until Set up attendance is clicked", () => {
+    expect(asksAgainIn(0)).toBe(180000);
+    expect(asksAgainIn(9)).toBe(180000);
+    expect(asksAgainIn(10)).toBeUndefined();
   });
 });

@@ -6,7 +6,7 @@ import { LocalQuiz } from "../localQuiz";
 import { LocalQuizQuestion, QuestionGroup } from "../localQuizQuestion";
 import { quizQuestionMarkdownUtils } from "./quizQuestionMarkdownUtils";
 import { FeedbackDelimiters } from "./quizFeedbackMarkdownUtils";
-import { extractDateForOrdering } from "@/features/local/assignments/models/utils/markdownUtils";
+import { extractDateForOrdering, extractHold, holdLines } from "@/features/local/assignments/models/utils/markdownUtils";
 
 const extractLabelValue = (input: string, label: string): string => {
   // anchored to line start so "LockAt" cannot match inside "UnlockAt"
@@ -117,6 +117,7 @@ const getQuizWithOnlySettings = (settings: string, name: string): LocalQuiz => {
     lockAt,
     dueAt,
     ...(dateForOrdering && { dateForOrdering }),
+    ...extractHold(settings),
     shuffleAnswers,
     showCorrectAnswers,
     oneQuestionAtATime,
@@ -265,7 +266,7 @@ export const quizMarkdownUtils = {
     return `UnlockAt: ${quiz.unlockAt ?? ""}
 LockAt: ${quiz.lockAt ?? ""}
 DueAt: ${quiz.dueAt}
-${quiz.dateForOrdering ? `DateForOrdering: ${quiz.dateForOrdering}\n` : ""}Password: ${quiz.password ?? ""}
+${quiz.dateForOrdering ? `DateForOrdering: ${quiz.dateForOrdering}\n` : ""}${holdLines(quiz).map((line) => line + "\n").join("")}Password: ${quiz.password ?? ""}
 ShuffleAnswers: ${quiz.shuffleAnswers.toString().toLowerCase()}
 ShowCorrectAnswers: ${quiz.showCorrectAnswers.toString().toLowerCase()}
 OneQuestionAtATime: ${quiz.oneQuestionAtATime.toString().toLowerCase()}

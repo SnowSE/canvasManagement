@@ -2,11 +2,12 @@ import { ItemKind } from "@/features/local/course/courseItemTypes";
 // The module list's bulk rules: which items its filters show, toggling a
 // whole set of checkboxes, and running an action on each item in turn.
 
-export type Kind = "notInCanvas" | "needsSync" | "unpublished" | "withErrors";
+export type Kind = "notInCanvas" | "needsSync" | "held" | "unpublished" | "withErrors";
 /** The module list's status filters, in the order the list shows them. */
 export const kinds: { kind: Kind; label: string }[] = [
   { kind: "notInCanvas", label: "not in Canvas" },
   { kind: "needsSync", label: "need sync" },
+  { kind: "held", label: "held for later" },
   { kind: "unpublished", label: "unpublished" },
   { kind: "withErrors", label: "with errors" },
 ];
@@ -17,9 +18,12 @@ export const kindsOf = (s: {
   differences: unknown[];
   unpublished?: boolean;
   problem?: string;
+  held?: string;
 }): Kind[] => [
-  ...(s.status === "localOnly" ? ["notInCanvas" as const] : []),
-  ...(s.differences.length > 0 ? ["needsSync" as const] : []),
+  // a held item that would otherwise be to add or to sync is counted as held instead: neither is asked of it yet
+  ...(s.status === "localOnly" && !s.held ? ["notInCanvas" as const] : []),
+  ...(s.differences.length > 0 && !s.held ? ["needsSync" as const] : []),
+  ...(s.held && (s.status === "localOnly" || s.differences.length > 0) ? ["held" as const] : []),
   ...(s.unpublished ? ["unpublished" as const] : []),
   ...(s.problem ? ["withErrors" as const] : []),
 ];
@@ -72,8 +76,10 @@ export const passesContents = (search: ContentsSearch | undefined, type: string,
  * answered and every module has counted with that answer. Until then it
  * says it's checking, rather than counts that would change.
  */
-export const settled = (ready: boolean, moduleNames: string[], reportedModules: string[]) =>
-  ready && moduleNames.every((m) => reportedModules.includes(m));
+export const settled = (listed: string[], courses: Record<string, { ready: boolean; moduleNames: string[] } | undefined>, reportedModules: string[]) =>
+  listed.every((course) => courses[course]?.ready && courses[course].moduleNames.every((m) => reportedModules.includes(moduleKey(course, m))));
+/** A module in the list, which may hold several courses (a term's) with modules of the same name. */
+export const moduleKey = (courseName: string, moduleName: string) => `${courseName}/${moduleName}`;
 
 /** The checked items still shown (`shown`: their keys): what a filter or the search hides is unchecked. Unchanged, the same object. */
 export function onlyShown<T>(selected: Record<string, T>, shown: string[]) {
@@ -118,3 +124,12 @@ export async function updateEach<T>(
  */
 export const sendEach = <T>(items: T[], problemOf: (item: T) => string | undefined, send: (item: T) => Promise<unknown>, onProgress: (done: number) => void) =>
   updateEach(items, (item) => (problemOf(item) ? Promise.reject(new Error(problemOf(item))) : send(item)), onProgress);
+
+/**
+ * An item's own course among the list's (see CourseHands): a checked item is
+ * only ever acted on by its own course's hands, and by none if its course has left the list.
+ */
+export function ofItsCourse<H>(courses: Record<string, H>, ref: { courseName: string }): H {
+  if (!Object.hasOwn(courses, ref.courseName)) throw new Error(`${ref.courseName} is not in the list`);
+  return courses[ref.courseName];
+}
