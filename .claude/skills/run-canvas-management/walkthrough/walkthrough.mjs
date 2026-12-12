@@ -436,7 +436,7 @@ time("small window");
   await fs.mkdir(`${storage}/Second`, { recursive: true });
   await fs.writeFile(`${storage}/Second/settings.yml`,
     (await fs.readFile(`${course}/settings.yml`, "utf-8")).replace(/^name: .*$/m, "name: Second").replace(/^canvasId: .*$/m, "canvasId: 2"));
-  await fs.writeFile(settingsFile, `${original.trimEnd()}\n  - path: ./Second\n    name: Second\n`);
+  await fs.writeFile(settingsFile, `${original.trimEnd()}\n  # the second section, kept for its quizzes\n  - path: ./Second\n    name: Second\n`);
 
   const { ctx, page } = await newPage();
   const order = () => page.evaluate(() => [...document.querySelectorAll("main a[href^='/course/']")].map((a) => a.innerText.trim()));
@@ -449,6 +449,7 @@ time("small window");
   await page.dragAndDrop("[data-course='Walkthrough']", "[data-course='Second']");
   const saved = await waitFor(page, async () => /name: Second[\s\S]*name: Walkthrough/.test(await fs.readFile(settingsFile, "utf-8")));
   check("Edit Mode: dragging a course below another saves the new order in globalSettings.yml", saved !== undefined);
+  check("…keeping the comment written above the moved course with it", /# the second section, kept for its quizzes\n\s*- path: \.\/Second\n\s*name: Second\n\s*- path: \.\/Walkthrough/.test(await fs.readFile(settingsFile, "utf-8")), await fs.readFile(settingsFile, "utf-8"));
   await page.reload({ waitUntil: "load" });
   await waitFor(page, async () => (await order()).length === 2);
   check("…and the home page shows it after a reload", (await order()).join() === "Second,Walkthrough", (await order()).join());
