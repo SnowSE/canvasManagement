@@ -207,6 +207,7 @@ docker compose up -d</code></pre>
 <li><b>Add New Course</b> creates a folder and <code>settings.yml</code>, and asks which Canvas course it maps to. You can also choose an existing course to import content from; assignments, quizzes, pages and lectures are copied and shifted onto the new semester's dates.</li>
 <li><b>Import Existing Course</b> adds a folder that already has a <code>settings.yml</code> (a colleague's course, or a semester you removed from the list) back into <code>globalSettings.yml</code>.</li>
 <li><b>Edit Mode</b>, the switch at the top left, puts an <b>X</b> beside each course to remove it from the list (files on disk are not touched) and a handle (<b>&#10303;</b>) to drag it to another place in its semester; a blue line shows where it will land. With the handle focused, the up and down arrow keys move it too. The order is saved in <code>globalSettings.yml</code>; semesters stay in date order.</li>
+<li>Whatever changes <code>globalSettings.yml</code> here (adding, importing, removing or reordering a course) keeps the rest of the file as you wrote it: comments, blank lines and quoting stay, and a comment above a course moves with it.</li>
 </ul>
 
 <h3 id="settings">Course settings</h3>
@@ -549,6 +550,7 @@ AddToHome: true
 <h2 id="changes">Recent changes</h2>
 <div class="tw"><table>
 <tr><th>When</th><th>What changed</th></tr>
+<tr><td style="white-space:nowrap">Dec 2026</td><td>Adding, removing or reordering a course on the <a href="#courses">home page</a> keeps the comments and layout you wrote in <code>globalSettings.yml</code>, where it used to write the file afresh without them.</td></tr>
 <tr><td style="white-space:nowrap">Dec 2026</td><td>The home page&rsquo;s <b>Delete Mode</b> is now <a href="#courses">Edit Mode</a>: besides removing a course from the list, it lets you drag a course to another place in its semester, and the order is kept in <code>globalSettings.yml</code>.</td></tr>
 <tr><td style="white-space:nowrap">Dec 2026</td><td><a href="#calendar">A whole term at once</a>: tick <b>every course of &lt;term&gt;</b> in Modules (or double-click the term in the course menu) for one module list, and one attendance chart, covering every course of the term. A <code>HoldChangesUntil</code> date in an item&rsquo;s header marks its changes as <b>held for later</b> until that day.</td></tr>
 <tr><td style="white-space:nowrap">Dec 2026</td><td><a href="#participation">Participation</a>: a course without attendance has <b>Set up attendance</b> (Roll Call makes its assignment with the category and points you choose, and nobody is marked); the assignment&rsquo;s category and points can be changed and the assignment deleted; any class day so far is changed in two clicks, without the switches there were; marks read <b>M</b> missing and <b>C</b> communicated before missing.</td></tr>

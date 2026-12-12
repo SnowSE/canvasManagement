@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
+import { stringify } from "yaml";
 import {
   assertUniqueCourseNames,
   findDuplicateCourseNames,
   getFeedbackDelimitersFromSettings,
+  globalSettingsToYaml,
   moveCourseWithinTerm,
   overriddenDefaults,
   parseGlobalSettingsYaml,
@@ -183,5 +185,75 @@ describe("moveCourseWithinTerm", () => {
   it("does not change the list it was given", () => {
     moveCourseWithinTerm(courses, termOf, "a1", 3);
     expect(names(courses)).toEqual(["a1", "b1", "a2", "a3", "b2", "a4"]);
+  });
+});
+
+describe("globalSettingsToYaml over the file as it stands", () => {
+  const written = `# Courses on the home page, in this order
+courses:
+  # last fall's, kept for its quizzes
+  - path: ./4270/2025-fall/Modules/
+    name: Maintenance
+  - path: ./3630/2026-spring/Modules/ # moved here in January
+    name: Mobile
+
+  # this spring
+  - path: ./1410/2026-spring/Modules/
+    name: "1410 ('26 Spring)"
+git:
+  commitOnPublish: true # so the history shows each publish
+`;
+  const settings = parseGlobalSettingsYaml(written);
+  const [maintenance, mobile, intro] = settings.courses;
+
+  it("writes the file back as it was when nothing changed", () => {
+    expect(globalSettingsToYaml(settings, written)).toBe(written);
+  });
+
+  it("moves each course's comments with it when the courses are reordered", () => {
+    const yaml = globalSettingsToYaml({ ...settings, courses: [intro, maintenance, mobile] }, written);
+    expect(parseGlobalSettingsYaml(yaml)).toEqual({ ...settings, courses: [intro, maintenance, mobile] });
+    expect(yaml).toContain("# Courses on the home page, in this order");
+    expect(yaml).toContain("# so the history shows each publish");
+    expect(yaml.indexOf("# this spring")).toBeLessThan(yaml.indexOf("./1410/"));
+    expect(yaml.indexOf("./1410/")).toBeLessThan(yaml.indexOf("# last fall's, kept for its quizzes"));
+    expect(yaml.indexOf("# last fall's, kept for its quizzes")).toBeLessThan(yaml.indexOf("./4270/"));
+    expect(yaml).toMatch(/\.\/3630\/2026-spring\/Modules\/ # moved here in January/);
+    expect(yaml).toMatch(/^courses:\n {2}# this spring\n/m);
+  });
+
+  it("drops a removed course with its comment and keeps every other", () => {
+    const yaml = globalSettingsToYaml({ ...settings, courses: [mobile, intro] }, written);
+    expect(parseGlobalSettingsYaml(yaml).courses).toEqual([mobile, intro]);
+    expect(yaml).not.toContain("last fall's");
+    expect(yaml).toContain("# moved here in January");
+    expect(yaml).toContain("# this spring");
+    expect(yaml).toContain("# Courses on the home page, in this order");
+  });
+
+  it("adds a course and changes a value, keeping the comments around them", () => {
+    const added = { path: "./3820/2026-fall/Modules/", name: "Back-End" };
+    const yaml = globalSettingsToYaml({ ...settings, courses: [...settings.courses, added], git: { commitOnPublish: false } }, written);
+    expect(parseGlobalSettingsYaml(yaml)).toEqual({ ...settings, courses: [...settings.courses, added], git: { commitOnPublish: false } });
+    expect(yaml).toContain("commitOnPublish: false # so the history shows each publish");
+    expect(yaml).toContain("# last fall's, kept for its quizzes");
+  });
+
+  it("takes out a setting no longer given", () => {
+    const yaml = globalSettingsToYaml({ courses: settings.courses }, written);
+    expect(parseGlobalSettingsYaml(yaml)).toEqual({ courses: settings.courses });
+    expect(yaml).not.toContain("git:");
+  });
+
+  it("keeps a file's unindented lists unindented", () => {
+    const flat = "courses:\n- path: ./a/\n  name: A # first\n- path: ./b/\n  name: B\n";
+    const read = parseGlobalSettingsYaml(flat);
+    expect(globalSettingsToYaml({ courses: [read.courses[1], read.courses[0]] }, flat)).toBe("courses:\n- path: ./b/\n  name: B\n- path: ./a/\n  name: A # first\n");
+  });
+
+  it("writes plain yaml where there is no file, or none it can read", () => {
+    expect(globalSettingsToYaml(settings)).toBe(stringify(settings));
+    expect(globalSettingsToYaml(settings, "courses: [unclosed")).toBe(stringify(settings));
+    expect(parseGlobalSettingsYaml(globalSettingsToYaml(settings, "just text"))).toEqual(settings);
   });
 });

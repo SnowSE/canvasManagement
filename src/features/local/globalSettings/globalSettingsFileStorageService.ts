@@ -51,6 +51,8 @@ export const updateGlobalSettings = async (globalSettings: GlobalSettings) => {
   // refuse to write a file we would refuse to read back
   assertUniqueCourseNames(validatedSettings.courses);
 
-  const globalSettingsString = globalSettingsToYaml(validatedSettings);
+  // laid over the file as it stands, so the comments and layout a person wrote stay
+  const written = await fs.readFile(SETTINGS_FILE_PATH, "utf-8").catch(() => undefined);
+  const globalSettingsString = globalSettingsToYaml(validatedSettings, written);
   await fs.writeFile(SETTINGS_FILE_PATH, globalSettingsString, "utf-8");
 };
