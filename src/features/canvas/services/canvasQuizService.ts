@@ -581,20 +581,17 @@ export const canvasQuizService = {
     {
       canvasAssignmentGroupId,
       canvasLinkTargets,
-      onStep = () => {},
       planQuestions = replaceAll(localQuiz),
     }: {
       canvasAssignmentGroupId?: number;
       canvasLinkTargets?: CanvasLinkTargets;
-      onStep?: (step: string) => void;
       /** What to do with each question; see planQuestionUpdates. By default, replace them all. */
       planQuestions?: (canvasQuestions: CanvasQuizQuestion[]) => QuestionPlanRow[];
     } = {}
   ) {
     const url = `${canvasApi}/courses/${canvasCourseId}/quizzes/${canvasQuizId}`;
 
-    onStep("Updating quiz settings");
-    // together: the questions are slow to read and the settings don't change them
+    // together: neither needs the other's answer
     const [{ data: canvasQuiz }, oldQuestions] = await Promise.all([
       axiosClient.put<CanvasQuiz>(url, {
         quiz: quizSettingsForCanvas(localQuiz, settings, canvasAssignmentGroupId, canvasLinkTargets),
@@ -604,7 +601,6 @@ export const canvasQuizService = {
     const plan = planQuestions(oldQuestions);
     if (plan.every((r) => r.same && !r.moved)) {
       // touching them anyway would leave a published quiz needing Save it now
-      onStep("Questions already match the file");
       return { plan, needsSaveInCanvas: false, quiz: asListed(canvasQuiz) };
     }
 
@@ -614,7 +610,6 @@ export const canvasQuizService = {
       localQuiz.questions.some((q) => q.group) ||
       oldQuestions.some((q) => q.quiz_group_id)
     ) {
-      onStep(`Removing ${oldQuestions.length} questions from Canvas`);
       await Promise.all(
         oldQuestions.map((q) => rateLimitAwareDelete(`${url}/questions/${q.id}`))
       );
@@ -624,10 +619,8 @@ export const canvasQuizService = {
       await Promise.all(
         oldGroupIds.map((id) => rateLimitAwareDelete(`${url}/groups/${id}`))
       );
-      onStep(`Adding ${localQuiz.questions.length} questions from the file`);
       await createQuizQuestions(canvasCourseId, canvasQuizId, localQuiz, settings);
     } else {
-      onStep("Updating the questions that differ");
       // a changed question is replaced, not edited: only a question that is
       // exactly the same keeps its Canvas id (and its statistics, regrades)
       const kept = (r: QuestionPlanRow) => r.canvas !== undefined && r.same;
@@ -660,7 +653,7 @@ export const canvasQuizService = {
         canvasQuizId,
         inFileOrder.map((question, position) => ({ question, position }))
       );
-      // a question moved changes no total, and a published quiz recounts on Save it now only
+      // a question moved changes no total; see recount for a published quiz
       if (!canvasQuiz.published && plan.some((r) => !r.same)) await recount(url);
     }
 

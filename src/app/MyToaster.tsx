@@ -4,6 +4,8 @@ import toast, { Toaster, ToastBar } from "react-hot-toast";
 import { reportBrowserError } from "@/features/local/errorLog/reportBrowserError";
 import { reloadingForNewBuild } from "@/app/staleBuild/staleBuildReload";
 
+const shownAsError = "Shown as an error message";
+
 // The one way to raise an error toast. Keyed by message, so a repeated error
 // (a burst of failed requests, a boundary re-rendering) updates the existing
 // toast instead of stacking another. Returns a dismiss for callers that know
@@ -11,7 +13,7 @@ import { reloadingForNewBuild } from "@/app/staleBuild/staleBuildReload";
 export function showErrorToast(message: string) {
   // the page is being replaced (see staleBuildReload.ts)
   if (reloadingForNewBuild()) return () => {};
-  reportBrowserError("Shown as an error message", message);
+  reportBrowserError(shownAsError, message);
   toast.error(message, { id: message });
   return () => toast.dismiss(message);
 }
@@ -42,9 +44,18 @@ export function showStepToast(id: string, title: string, at: number, of: number,
         <span className="block h-1 rounded bg-sky-400" style={{ width: `${((at - 0.5) / of) * 100}%` }} />
       </span>
     </span>,
-    // a step takes as long as it takes: without this the toaster's default would hide it mid-step
+    // or it would time out during a long step
     { id, duration: Infinity },
   );
+}
+
+// What an operation shown by showStepToast ended as, in its place. A warning is logged as an error is.
+// `stays`: until clicked.
+export function showReportToast(id: string, text: string, { warning = false, stays = true } = {}) {
+  if (warning) {
+    reportBrowserError(shownAsError, text);
+    toast(text, { id, icon: "⚠️", duration: Infinity });
+  } else toast.success(text, { id, duration: stays ? Infinity : 8_000 });
 }
 
 export const MyToaster = () => {

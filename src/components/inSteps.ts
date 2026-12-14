@@ -1,19 +1,13 @@
-export type Step = { name: string; run: () => Promise<void | "stop"> };
-export type Says = { step: (at: number, of: number, name: string) => void; clear: () => void };
+/** Where an operation of several steps is shown: each step as it starts, taken down if the operation fails. */
+export type Shown = { step: (at: number, of: number, name: string) => void; clear: () => void };
 
-/** Runs the steps in order, each said as it starts. False when a step stops it; then, and when a step throws, what was said is cleared. */
-export async function inSteps(steps: Step[], says: Says): Promise<boolean> {
+/** Runs `run`, which names each of its `count` steps as it starts it. */
+export async function inSteps<T>(count: number, shown: Shown, run: (step: (name: string) => void) => Promise<T>): Promise<T> {
+  let at = 0;
   try {
-    for (const [i, step] of steps.entries()) {
-      says.step(i + 1, steps.length, step.name);
-      if ((await step.run()) === "stop") {
-        says.clear();
-        return false;
-      }
-    }
-    return true;
+    return await run((name) => shown.step(++at, count, name));
   } catch (error) {
-    says.clear();
+    shown.clear();
     throw error;
   }
 }

@@ -3,7 +3,6 @@ import toast from "react-hot-toast";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { useCourseContext } from "@/app/course/[courseName]/context/courseContext";
 import { showErrorToast } from "@/app/MyToaster";
-import { reportBrowserError } from "@/features/local/errorLog/reportBrowserError";
 import { getErrorMessage } from "@/services/utils/queryClient";
 import { CourseItemType } from "@/features/local/course/courseItemTypes";
 
@@ -60,18 +59,17 @@ export const useSetCommitOnPublishMutation = () => {
 };
 
 /**
- * Call after something was published to Canvas: when "commit after
- * publishing" is on, commits the course's changes with a message saying what
- * was published.
+ * After something was published to Canvas: when "commit after publishing" is
+ * on, commits the course's changes with a message saying what was published.
+ * Answers how that went, for the caller to say; nothing when there was nothing to commit.
  */
-export const useCommitAfterPublish = () => {
+export const useCommitPublished = () => {
   const { courseName } = useCourseContext();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const commit = useGitCommitMutation();
 
-  /** `quiet`: the caller says how it went, from the answer (none when there was nothing to commit). */
-  return async (published: string, quiet = false): Promise<{ message: string; failed: boolean } | undefined> => {
+  return async (published: string): Promise<{ message: string; failed: boolean } | undefined> => {
     try {
       const { status, commitOnPublish } = await queryClient.fetchQuery({
         ...trpc.git.status.queryOptions(courseName),
@@ -82,15 +80,20 @@ export const useCommitAfterPublish = () => {
       const [, ...body] = status.suggestedMessage.split("\n");
       const message = `${courseName}: publish ${published} to Canvas\n${body.join("\n")}`;
       const sha = await commit.mutateAsync({ courseName, message });
-      const committed = `Committed ${sha}: publish ${published}`;
-      if (!quiet) toast.success(committed, { duration: 4000 });
-      return { message: committed, failed: false };
+      return { message: `Committed ${sha}: publish ${published}`, failed: false };
     } catch (e) {
-      const message = `Published, but the commit afterwards failed: ${getErrorMessage(e)}`;
-      if (quiet) reportBrowserError("Shown as an error message", message);
-      else showErrorToast(message);
-      return { message, failed: true };
+      return { message: `Published, but the commit afterwards failed: ${getErrorMessage(e)}`, failed: true };
     }
+  };
+};
+
+/** useCommitPublished, saying how it went in a message of its own. */
+export const useCommitAfterPublish = () => {
+  const commitPublished = useCommitPublished();
+  return async (published: string) => {
+    const committed = await commitPublished(published);
+    if (committed?.failed) showErrorToast(committed.message);
+    else if (committed) toast.success(committed.message, { duration: 4000 });
   };
 };
 

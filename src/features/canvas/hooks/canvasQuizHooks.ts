@@ -1,21 +1,19 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { requireDatesInOrder } from "@/features/local/utils/timeUtils";
-import {
-  useAddToCanvasModule,
-  usePlaceInCanvasModule,
-} from "./canvasModuleHooks";
+import { useAddToCanvasModule, usePlacedInCanvasModule } from "./canvasModuleHooks";
 import { LocalQuiz } from "@/features/local/quizzes/models/localQuiz";
 import { useLocalCourseSettingsQuery } from "@/features/local/course/localCoursesHooks";
 import { canvasQuizService } from "../services/canvasQuizService";
 import { useCanvasLinkTargets } from "./useCanvasLinkTargets";
-import { useCommitAfterPublish } from "@/features/local/git/gitHooks";
+import { useCommitAfterPublish, useCommitPublished } from "@/features/local/git/gitHooks";
 import {
   quizMarkdownParts,
   usePrepareImagesForCanvas,
 } from "./usePrepareImagesForCanvas";
 import toast from "react-hot-toast";
 import { byId, merge, remove, upsert } from "./cachedList";
-import { showActionNeededToast, showErrorToast, showStepToast } from "@/app/MyToaster";
+import { showActionNeededToast, showErrorToast, showReportToast, showStepToast } from "@/app/MyToaster";
+import { sendReport, studentsGetNew, studentsGetOld } from "./sendReport";
 import { inSteps } from "@/components/inSteps";
 import { baseCanvasUrl } from "../services/canvasServiceUtils";
 import {
@@ -54,9 +52,12 @@ export const useCanvasQuizzesQuery = () => {
  * list, and its questions with it, so that its status is right at once wherever it shows.
  */
 export async function refreshCanvasQuiz(queryClient: QueryClient, canvasCourseId: number, canvasQuizId: number) {
-  queryClient.setQueryData(canvasQuizKeys.quizzes(canvasCourseId), upsert(byId, await canvasQuizService.get(canvasCourseId, canvasQuizId)));
+  await rereadQuiz(queryClient, canvasCourseId, canvasQuizId);
   await rereadQuestions(queryClient, canvasCourseId, canvasQuizId);
 }
+
+const rereadQuiz = async (queryClient: QueryClient, canvasCourseId: number, canvasQuizId: number) =>
+  queryClient.setQueryData(canvasQuizKeys.quizzes(canvasCourseId), upsert(byId, await canvasQuizService.get(canvasCourseId, canvasQuizId)));
 
 /**
  * A quiz's questions in Canvas, read again now. Marking them stale would not do: the module list's status only
@@ -117,55 +118,27 @@ export const useAddQuizToCanvasMutation = () => {
   const addToModule = useAddToCanvasModule();
   const canvasLinkTargets = useCanvasLinkTargets();
   const prepareImages = usePrepareImagesForCanvas();
-
-  const commitAfterPublish = useCommitAfterPublish();
+  const commitPublished = useCommitPublished();
 
   return useMutation({
-    mutationFn: async ({
-      quiz,
-      moduleName,
-    }: {
-      quiz: LocalQuiz;
-      moduleName: string;
-    }) => {
+    mutationFn: async ({ quiz, moduleName, oneOfMany }: { quiz: LocalQuiz; moduleName: string } & OneOfMany) => {
       requireDatesInOrder(quiz);
-      const assignmentGroup = settings.assignmentGroups.find(
-        (g) => g.name === quiz.localAssignmentGroupName
-      );
-      let canvasQuizId = 0;
-      let committed: Awaited<ReturnType<typeof commitAfterPublish>>;
-      // the quiz has no page in Canvas to name the toast by until it is added
-      const id = `adding quiz ${moduleName}/${quiz.name}`;
-      await inSteps(
-        [
-          {
-            name: "settings and questions",
-            run: async () => {
-              const publishSettings = await prepareImages(quizMarkdownParts(quiz));
-              canvasQuizId = await canvasQuizService.create(settings.canvasId, quiz, publishSettings, assignmentGroup?.canvasId, canvasLinkTargets);
-            },
-          },
-          {
-            name: "its place in its module",
-            run: async () => {
-              await Promise.all([
-                refresh(canvasQuizId),
-                addToModule(moduleName, { type: "Quiz", id: canvasQuizId, title: quiz.name }),
-              ]);
-            },
-          },
-          {
-            name: "committing the course's files",
-            run: async () => {
-              committed = await commitAfterPublish(`quiz "${quiz.name}"`, true);
-            },
-          },
-        ],
-        { step: (at, of, name) => showStepToast(id, `Adding "${quiz.name}" to Canvas`, at, of, name), clear: () => toast.dismiss(id) },
-      );
-      const said = [`Added "${quiz.name}" to Canvas, in the "${moduleName}" module.`, committed?.message].filter(Boolean).join(" ");
-      if (committed?.failed) toast(said, { id, icon: "⚠️", duration: Infinity });
-      else toast.success(said, { id, duration: Infinity });
+      const assignmentGroup = settings.assignmentGroups.find((g) => g.name === quiz.localAssignmentGroupName);
+      // it has no page in Canvas yet to show its steps under
+      const shownAs = `adding quiz ${moduleName}/${quiz.name}`;
+      const report = await inSteps(3, stepsShown(shownAs, `Adding "${quiz.name}" to Canvas`), async (step) => {
+        step("settings and questions");
+        const publishSettings = await prepareImages(quizMarkdownParts(quiz));
+        const canvasQuizId = await canvasQuizService.create(settings.canvasId, quiz, publishSettings, assignmentGroup?.canvasId, canvasLinkTargets);
+
+        step("its place in its module");
+        await Promise.all([refresh(canvasQuizId), addToModule(moduleName, { type: "Quiz", id: canvasQuizId, title: quiz.name })]);
+
+        step("committing the course's files");
+        const committed = await commitPublished(`quiz "${quiz.name}"`);
+        return sendReport(`Added "${quiz.name}" to Canvas, in the "${moduleName}" module.`, { committed });
+      });
+      showReportToast(shownAs, report.text, { warning: !!report.left, stays: !oneOfMany });
     },
     onError: (error) => showErrorToast(error.message),
   });
@@ -187,12 +160,22 @@ const useSaveItNow = () => {
       .catch(() => ({ saved: false, stopped: "the app's server did not answer" }));
 };
 
+const quizPage = (canvasCourseId: number, canvasQuizId: number) => `${baseCanvasUrl}/courses/${canvasCourseId}/quizzes/${canvasQuizId}`;
+
 function announcePublishedQuestions(sent: string, outcome: Saved, canvasCourseId: number, canvasQuizId: number) {
-  const page = `${baseCanvasUrl}/courses/${canvasCourseId}/quizzes/${canvasQuizId}`;
+  const page = quizPage(canvasCourseId, canvasQuizId);
   // same id as the warning, so a success replaces a warning left up by an earlier try
-  if (outcome.saved) toast.success(`${sent} Students get the new questions from now on.`, { id: page, duration: 8_000 });
-  else showActionNeededToast(`${sent} Students still get the old questions until you click "Save it now" on the quiz page. The app tried to save it for you but could not: ${outcome.stopped}.`, page, "Open the quiz in Canvas");
+  if (outcome.saved) toast.success(`${sent} ${studentsGetNew}`, { id: page, duration: 8_000 });
+  else showActionNeededToast(`${sent} ${studentsGetOld(outcome.stopped)}`, page, "Open the quiz in Canvas");
 }
+
+/** `oneOfMany`: sent in a run of several, so its report doesn't wait for a click unless something is left to do. */
+type OneOfMany = { oneOfMany?: boolean };
+
+const stepsShown = (id: string, title: string) => ({
+  step: (at: number, of: number, name: string) => showStepToast(id, title, at, of, name),
+  clear: () => toast.dismiss(id),
+});
 
 /**
  * Makes an existing Canvas quiz match the file, settings and questions, from
@@ -206,112 +189,70 @@ export const useUpdateQuizInCanvasMutation = () => {
   const queryClient = useQueryClient();
   const canvasLinkTargets = useCanvasLinkTargets();
   const prepareImages = usePrepareImagesForCanvas();
-  const placeInModule = usePlaceInCanvasModule();
+  const placedInModule = usePlacedInCanvasModule();
   const saveItNow = useSaveItNow();
-
-  const commitAfterPublish = useCommitAfterPublish();
+  const commitPublished = useCommitPublished();
 
   return useMutation({
-    mutationFn: async ({
-      quiz,
-      canvasQuizId,
-      moduleName,
-    }: {
-      quiz: LocalQuiz;
-      canvasQuizId: number;
-      moduleName: string;
-    }) => {
+    mutationFn: async ({ quiz, canvasQuizId, moduleName, oneOfMany }: { quiz: LocalQuiz; canvasQuizId: number; moduleName: string } & OneOfMany) => {
       requireDatesInOrder(quiz);
-      const page = `${baseCanvasUrl}/courses/${settings.canvasId}/quizzes/${canvasQuizId}`;
-      let publishSettings: Awaited<ReturnType<typeof prepareImages>> | undefined;
-      let summary: Awaited<ReturnType<typeof canvasQuizService.update>> | undefined;
-      let saved: Saved | undefined;
-      let committed: Awaited<ReturnType<typeof commitAfterPublish>>;
-      const placed: string[] = [];
-      const done = await inSteps(
-        [
-          {
-            name: "checking what students have taken",
-            run: async () => {
-              const versions = await canvasQuizService.getVersionsTaken(settings.canvasId, canvasQuizId);
-              publishSettings = await prepareImages(quizMarkdownParts(quiz));
-              if (versions.length === 0) return;
-              const studentsGot = await canvasQuizService.getAttemptQuestions(versions[0].attemptId);
-              const pointsError = pointTotalChangeError(quiz.questions, studentsGot);
-              if (pointsError) throw new Error(pointsError);
-              // the warning is about changing the questions, which the update
-              // skips when they already match the file
-              const canvasQuestions = await canvasQuizService.getQuizQuestions(settings.canvasId, canvasQuizId);
-              const submissions = versions.reduce((sum, v) => sum + v.attempts, 0);
-              const changes = describeQuestionPlan(planQuestionUpdates(quiz.questions, canvasQuestions, publishSettings));
-              if (changes && !window.confirm(submissionWarning(submissions, changes))) return "stop";
-            },
-          },
-          {
-            name: "settings and questions",
-            run: async () => {
-              const assignmentGroup = settings.assignmentGroups.find((g) => g.name === quiz.localAssignmentGroupName);
-              summary = await canvasQuizService.update(settings.canvasId, canvasQuizId, quiz, publishSettings!, {
-                canvasAssignmentGroupId: assignmentGroup?.canvasId,
-                canvasLinkTargets,
-                planQuestions: (canvasQuestions) => planQuestionUpdates(quiz.questions, canvasQuestions, publishSettings!),
-              });
-              // Canvas's answer colours the quiz now; the read-back confirms it
-              queryClient.setQueryData(canvasQuizKeys.quizzes(settings.canvasId), merge(byId, summary.quiz));
-            },
-          },
-          {
-            name: "reading it back, saved for students if published",
-            run: async () => {
-              // together: the save doesn't change what the questions read back as, and both are slow
-              const [outcome] = await Promise.all([
-                summary!.needsSaveInCanvas ? saveItNow(canvasQuizId) : undefined,
-                rereadQuestions(queryClient, settings.canvasId, canvasQuizId),
-              ]);
-              saved = outcome;
-            },
-          },
-          {
-            name: "its place in its module",
-            run: async () => {
-              await Promise.all([
-                // after the save: its counts and points are the saved ones
-                canvasQuizService.get(settings.canvasId, canvasQuizId).then((read) => queryClient.setQueryData(canvasQuizKeys.quizzes(settings.canvasId), upsert(byId, read))),
-                placeInModule(moduleName, { type: "Quiz", id: canvasQuizId, title: quiz.name }, (changed) => placed.push(changed)),
-              ]);
-            },
-          },
-          {
-            name: "committing the course's files",
-            run: async () => {
-              committed = await commitAfterPublish(`quiz "${quiz.name}"`, true);
-            },
-          },
-        ],
-        { step: (at, of, name) => showStepToast(page, `Updating "${quiz.name}" in Canvas`, at, of, name), clear: () => toast.dismiss(page) },
-      );
-      // false: cancelled at the "students already started" question
-      if (!done) return false;
+      const page = quizPage(settings.canvasId, canvasQuizId);
+      const shown = stepsShown(page, `Updating "${quiz.name}" in Canvas`);
+      const report = await inSteps(5, shown, async (step) => {
+        step("checking what students have taken");
+        const versions = await canvasQuizService.getVersionsTaken(settings.canvasId, canvasQuizId);
+        const publishSettings = await prepareImages(quizMarkdownParts(quiz));
+        if (versions.length > 0) {
+          const studentsGot = await canvasQuizService.getAttemptQuestions(versions[0].attemptId);
+          const pointsError = pointTotalChangeError(quiz.questions, studentsGot);
+          if (pointsError) throw new Error(pointsError);
+          // the warning is about changing the questions, which the update
+          // skips when they already match the file
+          const canvasQuestions = await canvasQuizService.getQuizQuestions(settings.canvasId, canvasQuizId);
+          const submissions = versions.reduce((sum, v) => sum + v.attempts, 0);
+          const changes = describeQuestionPlan(planQuestionUpdates(quiz.questions, canvasQuestions, publishSettings));
+          if (changes && !window.confirm(submissionWarning(submissions, changes))) return undefined;
+        }
 
-      const changes = describeQuestionPlan(summary!.plan);
-      const said = [
-        changes
+        step("settings and questions");
+        const assignmentGroup = settings.assignmentGroups.find((g) => g.name === quiz.localAssignmentGroupName);
+        const summary = await canvasQuizService.update(settings.canvasId, canvasQuizId, quiz, publishSettings, {
+          canvasAssignmentGroupId: assignmentGroup?.canvasId,
+          canvasLinkTargets,
+          planQuestions: (canvasQuestions) => planQuestionUpdates(quiz.questions, canvasQuestions, publishSettings),
+        });
+        // Canvas's answer colours the quiz now; the read-back confirms it
+        queryClient.setQueryData(canvasQuizKeys.quizzes(settings.canvasId), merge(byId, summary.quiz));
+
+        step("reading it back, saved for students if published");
+        // together: the save leaves the questions as they read back
+        const [saved] = await Promise.all([
+          summary.needsSaveInCanvas ? saveItNow(canvasQuizId) : undefined,
+          rereadQuestions(queryClient, settings.canvasId, canvasQuizId),
+        ]);
+
+        step("its place in its module");
+        // the quiz read after the save, for the counts and points the save set
+        const [{ changed: moved }] = await Promise.all([
+          placedInModule(moduleName, { type: "Quiz", id: canvasQuizId, title: quiz.name }),
+          rereadQuiz(queryClient, settings.canvasId, canvasQuizId),
+        ]);
+
+        step("committing the course's files");
+        const committed = await commitPublished(`quiz "${quiz.name}"`);
+
+        const changes = describeQuestionPlan(summary.plan);
+        const updated = changes
           ? `Updated "${quiz.name}" in Canvas: settings, and ${changes}.`
-          : `Updated "${quiz.name}" in Canvas: settings. Its questions already matched the file, so they were left alone.`,
-        saved?.saved && "Students get the new questions from now on.",
-        saved?.saved === false && `Students still get the old questions until you click "Save it now" on the quiz page. The app tried to save it for you but could not: ${saved.stopped}.`,
-        !saved && changes && "Students will get them when you publish.",
-        ...placed,
-        committed?.message,
-      ]
-        .filter(Boolean)
-        .join(" ");
-      // every outcome under the id the steps were shown under: it takes their place
-      // and stays until clicked: it is the only account of what was done
-      if (saved?.saved === false) showActionNeededToast(said, page, "Open the quiz in Canvas");
-      else if (committed?.failed) toast(said, { id: page, icon: "⚠️", duration: Infinity });
-      else toast.success(said, { id: page, duration: Infinity });
-      return true;
+          : `Updated "${quiz.name}" in Canvas: settings. Its questions already matched the file, so they were left alone.`;
+        return sendReport(updated, { saved, also: [!saved && changes && "Students will get them when you publish.", moved], committed });
+      });
+      // undefined: cancelled at the "students already started" question
+      if (!report) shown.clear();
+      // under the id the steps were shown under, so it takes their place
+      else if (report.left === "save it now") showActionNeededToast(report.text, page, "Open the quiz in Canvas");
+      else showReportToast(page, report.text, { warning: !!report.left, stays: !oneOfMany });
+      return !!report;
     },
     onError: (error) => {
       console.error("Failed to update quiz in Canvas:", error);

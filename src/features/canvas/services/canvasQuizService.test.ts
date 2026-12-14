@@ -537,13 +537,10 @@ describe("canvasQuizService", () => {
         { id: 102 },
         { id: 103 },
       ] as CanvasQuizQuestion[]);
-      const steps: string[] = [];
-
       const summary = await canvasQuizService.update(42, 7, quiz, {} as never, {
-        onStep: (step) => steps.push(step),
         planQuestions,
       });
-      return { summary, steps, axiosClient, rateLimitAwarePost, rateLimitAwareDelete };
+      return { summary, axiosClient, rateLimitAwarePost, rateLimitAwareDelete };
     };
     const allSame = () => [0, 1].map((i) => ({ local: i, canvas: i, same: true, moved: false }));
     // the first question edited, Canvas's second deleted, the file's second new
@@ -581,8 +578,8 @@ describe("canvasQuizService", () => {
       expect(await lastRequest()).toMatchObject({ method: "put", url });
     });
 
-    // Each request answers after the time Canvas took for it on a ten-question quiz (medians of five live
-    // rounds), on a faked clock: the wait for one edited question, the same on any machine however busy.
+    // A benchmark on a faked clock, so the same on any machine however busy: each request answers after a
+    // fixed time, and the update's wait for one edited question is what those add up to.
     const waitForOneEditedQuestion = async (published: boolean) => {
       vi.useFakeTimers();
       try {
@@ -603,12 +600,13 @@ describe("canvasQuizService", () => {
         // or the tests after this one would wait on these
         const web = await import("./canvasWebRequestUtils");
         [axiosClient.put, web.rateLimitAwareDelete, web.rateLimitAwarePost].forEach((m) => vi.mocked(m).mockReset());
+        vi.mocked(canvasQuizService.getQuizQuestions).mockRestore();
       }
     };
-    it("one edited question on a published quiz waits on Canvas for 2.8 s: the questions read while the settings are sent, and no recount (Save it now does that)", async () => {
+    it("one edited question on a published quiz: the questions are read while the settings are sent, and the quiz is not saved again to recount", async () => {
       expect(await waitForOneEditedQuestion(true)).toBe(1766 + 247 + 640 + 186);
     });
-    it("on an unpublished quiz, the recount is still waited for", async () => {
+    it("on an unpublished quiz, the save that recounts is still waited for", async () => {
       expect(await waitForOneEditedQuestion(false)).toBe(1766 + 247 + 640 + 186 + 415);
     });
 
@@ -692,17 +690,13 @@ describe("canvasQuizService", () => {
     });
 
     it("leaves the questions alone when they already match the file", async () => {
-      const { summary, steps, rateLimitAwarePost, rateLimitAwareDelete } =
+      const { summary, rateLimitAwarePost, rateLimitAwareDelete } =
         await updateWithCanvasPublished(true, allSame);
 
       expect(rateLimitAwareDelete).not.toHaveBeenCalled();
       expect(rateLimitAwarePost).not.toHaveBeenCalled();
       // so a published quiz doesn't need Save it now after a settings change
       expect(summary.needsSaveInCanvas).toBe(false);
-      expect(steps).toEqual([
-        "Updating quiz settings",
-        "Questions already match the file",
-      ]);
     });
 
     it("needs nothing more for an unpublished quiz", async () => {
@@ -711,14 +705,6 @@ describe("canvasQuizService", () => {
       expect(summary.needsSaveInCanvas).toBe(false);
     });
 
-    it("reports each step as it goes", async () => {
-      const { steps } = await updateWithCanvasPublished(true, oneOfEach);
-
-      expect(steps).toEqual([
-        "Updating quiz settings",
-        "Updating the questions that differ",
-      ]);
-    });
   });
 
   describe("getVersionsTaken", () => {
