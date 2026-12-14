@@ -564,10 +564,8 @@ export const canvasQuizService = {
    * answered; Canvas does not regrade them.
    *
    * On a published quiz, students keep getting the old questions until
-   * someone clicks "Save it now" on the quiz page in Canvas. No API call can
-   * do that: Canvas rebuilds what students see only when the published state
-   * changes (unpublish + publish, which also sends students "assignment
-   * created" notifications) or its web form is saved.
+   * "Save it now" on the quiz page in Canvas is pressed: `needsSaveInCanvas`
+   * tells the caller.
    */
   /** Only these fields of the quiz, as quizSettingsForCanvas has them: a row sent on its own (see sendToCanvas). */
   async sendFields(canvasCourseId: number, canvasQuizId: number, fields: Record<string, unknown>) {

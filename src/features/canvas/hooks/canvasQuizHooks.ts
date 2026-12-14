@@ -26,6 +26,8 @@ import {
 import { convertQuestion } from "../import/canvasImport";
 import { CanvasQuiz } from "../models/quizzes/canvasQuizModel";
 import { CanvasQuizQuestion } from "../models/quizzes/canvasQuizQuestionModel";
+import { useTRPCClient } from "@/services/serverFunctions/trpcClient";
+import type { Saved } from "../services/saveItNow";
 
 export const canvasQuizKeys = {
   quizzes: (canvasCourseId: number) =>
@@ -156,12 +158,28 @@ Updating changes its questions: ${changes}. Students who already started keep th
 
 Update anyway?`;
 
+const useSaveItNow = () => {
+  const { data: settings } = useLocalCourseSettingsQuery();
+  const trpcClient = useTRPCClient();
+  return (canvasQuizId: number): Promise<Saved> =>
+    trpcClient.canvasQuiz.saveItNow
+      .mutate({ courseName: settings.name, canvasQuizId })
+      .catch(() => ({ saved: false, stopped: "the app's server did not answer" }));
+};
+
+function announcePublishedQuestions(sent: string, outcome: Saved, canvasCourseId: number, canvasQuizId: number) {
+  const page = `${baseCanvasUrl}/courses/${canvasCourseId}/quizzes/${canvasQuizId}`;
+  // same id as the warning, so a success replaces a warning left up by an earlier try
+  if (outcome.saved) toast.success(`${sent} Students get the new questions from now on.`, { id: page, duration: 8_000 });
+  else showActionNeededToast(`${sent} Students still get the old questions until you click "Save it now" on the quiz page. The app tried to save it for you but could not: ${outcome.stopped}.`, page, "Open the quiz in Canvas");
+}
+
 /**
  * Makes an existing Canvas quiz match the file, settings and questions,
  * showing each step in a toast. Asks first if students have already started
  * and its questions would be replaced,
- * and ends by saying if Canvas still needs "Save it now" (see
- * canvasQuizService.update for why the app can't do that itself).
+ * and on a published quiz presses Canvas's "Save it now", or says that it
+ * still needs clicking.
  */
 export const useUpdateQuizInCanvasMutation = () => {
   const { data: settings } = useLocalCourseSettingsQuery();
@@ -170,6 +188,7 @@ export const useUpdateQuizInCanvasMutation = () => {
   const canvasLinkTargets = useCanvasLinkTargets();
   const prepareImages = usePrepareImagesForCanvas();
   const placeInModule = usePlaceInCanvasModule();
+  const saveItNow = useSaveItNow();
 
   const commitAfterPublish = useCommitAfterPublish();
 
@@ -227,6 +246,8 @@ export const useUpdateQuizInCanvasMutation = () => {
               planQuestionUpdates(quiz.questions, canvasQuestions, publishSettings),
           }
         );
+        if (summary.needsSaveInCanvas) toast.loading("Saving it for students…", { id: progress });
+        const saved = summary.needsSaveInCanvas ? await saveItNow(canvasQuizId) : undefined;
         // Canvas's answer colours the quiz now; the read-back confirms it
         queryClient.setQueryData(canvasQuizKeys.quizzes(settings.canvasId), merge(byId, summary.quiz));
         await Promise.all([
@@ -237,13 +258,9 @@ export const useUpdateQuizInCanvasMutation = () => {
         const updated = changes
           ? `Updated "${quiz.name}" in Canvas: settings, and ${changes}.`
           : `Updated "${quiz.name}" in Canvas: settings. Its questions already matched the file, so they were left alone.`;
-        if (summary.needsSaveInCanvas) {
+        if (saved) {
           toast.dismiss(progress);
-          showActionNeededToast(
-            `${updated} Students still get the old questions until you click "Save it now" on the quiz page.`,
-            `${baseCanvasUrl}/courses/${settings.canvasId}/quizzes/${canvasQuizId}`,
-            "Open the quiz in Canvas",
-          );
+          announcePublishedQuestions(updated, saved, settings.canvasId, canvasQuizId);
         } else {
           toast.success(
             changes
@@ -273,14 +290,15 @@ export const useUpdateQuizInCanvasMutation = () => {
  * Sends one question of the file to Canvas, as a row of Compare with Canvas
  * does (see sendingOneQuestion), with Update in Canvas's safeguards: it
  * refuses to change the point total students who started were scored out
- * of, asks first if students have started, and says when Canvas still needs
- * "Save it now" on a published quiz.
+ * of, asks first if students have started, and on a published quiz presses
+ * Canvas's "Save it now", or says that it still needs clicking.
  */
 export const useSendQuestionToCanvasMutation = () => {
   const { data: settings } = useLocalCourseSettingsQuery();
   const queryClient = useQueryClient();
   const prepareImages = usePrepareImagesForCanvas();
   const commitAfterPublish = useCommitAfterPublish();
+  const saveItNow = useSaveItNow();
   return useMutation({
     mutationFn: async ({ quiz, canvasQuiz, row, canvasQuestions }: { quiz: LocalQuiz; canvasQuiz: CanvasQuiz; row: { local?: number; canvas?: number }; canvasQuestions: CanvasQuizQuestion[] }) => {
       const sending = sendingOneQuestion(planQuestionUpdates(quiz.questions, canvasQuestions, settings), row);
@@ -297,14 +315,10 @@ export const useSendQuestionToCanvasMutation = () => {
         if (!window.confirm(submissionWarning(versions.reduce((sum, v) => sum + v.attempts, 0), what))) return false;
       }
       await canvasQuizService.sendQuestion(settings.canvasId, canvasQuiz.id, quiz, publishSettings, sending, canvasQuestions);
+      const saved = canvasQuiz.published ? await saveItNow(canvasQuiz.id) : undefined;
       await rereadQuestions(queryClient, settings.canvasId, canvasQuiz.id);
       const sent = `Sent to Canvas: ${what} in "${quiz.name}".`;
-      if (canvasQuiz.published)
-        showActionNeededToast(
-          `${sent} Students still get the old questions until you click "Save it now" on the quiz page.`,
-          `${baseCanvasUrl}/courses/${settings.canvasId}/quizzes/${canvasQuiz.id}`,
-          "Open the quiz in Canvas",
-        );
+      if (saved) announcePublishedQuestions(sent, saved, settings.canvasId, canvasQuiz.id);
       else toast.success(sent);
       return true;
     },
