@@ -581,6 +581,37 @@ describe("canvasQuizService", () => {
       expect(await lastRequest()).toMatchObject({ method: "put", url });
     });
 
+    // Each request answers after the time Canvas took for it on a ten-question quiz (medians of five live
+    // rounds), on a faked clock: the wait for one edited question, the same on any machine however busy.
+    const waitForOneEditedQuestion = async (published: boolean) => {
+      vi.useFakeTimers();
+      try {
+        const after = <T,>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+        const web = await import("./canvasWebRequestUtils");
+        vi.mocked(axiosClient.put).mockImplementation(() => after(415, { data: { published } }));
+        vi.mocked(web.rateLimitAwareDelete).mockImplementation(() => after(247, {}) as never);
+        vi.mocked(web.rateLimitAwarePost).mockImplementation(((u: string) => after(u.endsWith("/reorder") ? 186 : 640, { data: { id: 9 } })) as never);
+        vi.spyOn(canvasQuizService, "getQuizQuestions").mockImplementation(() => after(1766, [{ id: 101 }, { id: 102 }] as CanvasQuizQuestion[]));
+        const started = Date.now();
+        const updating = canvasQuizService
+          .update(42, 7, quiz, {} as never, { planQuestions: () => [{ local: 0, canvas: 0, same: false, moved: false }, { local: 1, canvas: 1, same: true, moved: false }] })
+          .then(() => Date.now() - started);
+        await vi.runAllTimersAsync();
+        return await updating;
+      } finally {
+        vi.useRealTimers();
+        // or the tests after this one would wait on these
+        const web = await import("./canvasWebRequestUtils");
+        [axiosClient.put, web.rateLimitAwareDelete, web.rateLimitAwarePost].forEach((m) => vi.mocked(m).mockReset());
+      }
+    };
+    it("one edited question on a published quiz waits on Canvas for 2.8 s: the questions read while the settings are sent, and no recount (Save it now does that)", async () => {
+      expect(await waitForOneEditedQuestion(true)).toBe(1766 + 247 + 640 + 186);
+    });
+    it("on an unpublished quiz, the recount is still waited for", async () => {
+      expect(await waitForOneEditedQuestion(false)).toBe(1766 + 247 + 640 + 186 + 415);
+    });
+
     it("without a plan, replaces the Canvas questions with the file's questions", async () => {
       const { rateLimitAwarePost, rateLimitAwareDelete } =
         await updateWithCanvasPublished(false);

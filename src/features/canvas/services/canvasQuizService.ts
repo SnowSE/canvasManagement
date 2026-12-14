@@ -594,19 +594,13 @@ export const canvasQuizService = {
     const url = `${canvasApi}/courses/${canvasCourseId}/quizzes/${canvasQuizId}`;
 
     onStep("Updating quiz settings");
-    const { data: canvasQuiz } = await axiosClient.put<CanvasQuiz>(url, {
-      quiz: quizSettingsForCanvas(
-        localQuiz,
-        settings,
-        canvasAssignmentGroupId,
-        canvasLinkTargets
-      ),
-    });
-
-    const oldQuestions = await canvasQuizService.getQuizQuestions(
-      canvasCourseId,
-      canvasQuizId
-    );
+    // together: the questions are slow to read and the settings don't change them
+    const [{ data: canvasQuiz }, oldQuestions] = await Promise.all([
+      axiosClient.put<CanvasQuiz>(url, {
+        quiz: quizSettingsForCanvas(localQuiz, settings, canvasAssignmentGroupId, canvasLinkTargets),
+      }),
+      canvasQuizService.getQuizQuestions(canvasCourseId, canvasQuizId),
+    ]);
     const plan = planQuestions(oldQuestions);
     if (plan.every((r) => r.same && !r.moved)) {
       // touching them anyway would leave a published quiz needing Save it now
@@ -666,8 +660,8 @@ export const canvasQuizService = {
         canvasQuizId,
         inFileOrder.map((question, position) => ({ question, position }))
       );
-      // a question moved changes no total
-      if (plan.some((r) => !r.same)) await recount(url);
+      // a question moved changes no total, and a published quiz recounts on Save it now only
+      if (!canvasQuiz.published && plan.some((r) => !r.same)) await recount(url);
     }
 
     return { plan, needsSaveInCanvas: canvasQuiz.published === true, quiz: asListed(canvasQuiz) };

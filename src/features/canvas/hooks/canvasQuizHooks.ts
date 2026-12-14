@@ -204,7 +204,6 @@ function announcePublishedQuestions(sent: string, outcome: Saved, canvasCourseId
 export const useUpdateQuizInCanvasMutation = () => {
   const { data: settings } = useLocalCourseSettingsQuery();
   const queryClient = useQueryClient();
-  const refresh = useRefreshCanvasQuiz();
   const canvasLinkTargets = useCanvasLinkTargets();
   const prepareImages = usePrepareImagesForCanvas();
   const placeInModule = usePlaceInCanvasModule();
@@ -262,16 +261,22 @@ export const useUpdateQuizInCanvasMutation = () => {
             },
           },
           {
-            name: "saving it for students",
+            name: "reading it back, saved for students if published",
             run: async () => {
-              if (summary!.needsSaveInCanvas) saved = await saveItNow(canvasQuizId);
+              // together: the save doesn't change what the questions read back as, and both are slow
+              const [outcome] = await Promise.all([
+                summary!.needsSaveInCanvas ? saveItNow(canvasQuizId) : undefined,
+                rereadQuestions(queryClient, settings.canvasId, canvasQuizId),
+              ]);
+              saved = outcome;
             },
           },
           {
             name: "its place in its module",
             run: async () => {
               await Promise.all([
-                refresh(canvasQuizId),
+                // after the save: its counts and points are the saved ones
+                canvasQuizService.get(settings.canvasId, canvasQuizId).then((read) => queryClient.setQueryData(canvasQuizKeys.quizzes(settings.canvasId), upsert(byId, read))),
                 placeInModule(moduleName, { type: "Quiz", id: canvasQuizId, title: quiz.name }, (changed) => placed.push(changed)),
               ]);
             },
