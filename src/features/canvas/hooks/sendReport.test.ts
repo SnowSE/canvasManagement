@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sendReport } from "./sendReport";
+import { leftUnsaid, sendReport } from "./sendReport";
 
 describe("the report of a send to Canvas", () => {
   it("is one text: what was done, whether students get it, what else changed, the commit", () => {
@@ -18,5 +18,23 @@ describe("the report of a send to Canvas", () => {
   });
   it("leaves the commit to the user when only that failed", () => {
     expect(sendReport("Updated the quiz.", { saved: { saved: true }, committed: { message: "The commit failed.", failed: true } })).toMatchObject({ left: "commit", commitFailure: "The commit failed." });
+  });
+});
+
+describe("after one question is sent from a comparison", () => {
+  const committed = { message: "Committed abc.", failed: false };
+  it("nothing is said when it went well: saved for students or not published, committed or nothing to commit", () => {
+    expect(leftUnsaid("Sent.", { saved: true }, committed)).toEqual({});
+    expect(leftUnsaid("Sent.", undefined, undefined)).toEqual({});
+  });
+  it("the user is told to press Save it now when the app could not, with why", () => {
+    const { saveItNow, error } = leftUnsaid("Sent.", { saved: false, stopped: "Canvas took too long" }, committed);
+    expect(saveItNow).toMatch(/^Sent\. Students still get the old questions .*Canvas took too long/);
+    expect(error).toBeUndefined();
+  });
+  it("a failed commit is an error, also beside a failed save", () => {
+    const failed = { message: "The commit failed.", failed: true };
+    expect(leftUnsaid("Sent.", { saved: true }, failed)).toEqual({ error: "The commit failed." });
+    expect(Object.keys(leftUnsaid("Sent.", { saved: false, stopped: "x" }, failed)).sort()).toEqual(["error", "saveItNow"]);
   });
 });

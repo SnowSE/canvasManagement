@@ -5,7 +5,7 @@ import { LocalQuiz } from "@/features/local/quizzes/models/localQuiz";
 import { useLocalCourseSettingsQuery } from "@/features/local/course/localCoursesHooks";
 import { canvasQuizService } from "../services/canvasQuizService";
 import { useCanvasLinkTargets } from "./useCanvasLinkTargets";
-import { useCommitAfterPublish, useCommitPublished } from "@/features/local/git/gitHooks";
+import { useCommitPublished } from "@/features/local/git/gitHooks";
 import {
   quizMarkdownParts,
   usePrepareImagesForCanvas,
@@ -13,7 +13,7 @@ import {
 import toast from "react-hot-toast";
 import { byId, merge, remove, upsert } from "./cachedList";
 import { logShownError, showActionNeededToast, showErrorToast, showReportToast, showStepToast } from "@/app/MyToaster";
-import { sendReport, SendReport, studentsGetNew, studentsGetOld } from "./sendReport";
+import { leftUnsaid, sendReport, SendReport } from "./sendReport";
 import { QuizUpdateCalls, quizUpdateSteps, updateQuizInSteps } from "./quizUpdate";
 import { inSteps } from "@/components/inSteps";
 import { baseCanvasUrl } from "../services/canvasServiceUtils";
@@ -163,13 +163,6 @@ const useSaveItNow = () => {
 
 const quizPage = (canvasCourseId: number, canvasQuizId: number) => `${baseCanvasUrl}/courses/${canvasCourseId}/quizzes/${canvasQuizId}`;
 
-function announcePublishedQuestions(sent: string, outcome: Saved, canvasCourseId: number, canvasQuizId: number) {
-  const page = quizPage(canvasCourseId, canvasQuizId);
-  // same id as the warning, so a success replaces a warning left up by an earlier try
-  if (outcome.saved) toast.success(`${sent} ${studentsGetNew}`, { id: page, duration: 8_000 });
-  else showActionNeededToast(`${sent} ${studentsGetOld(outcome.stopped)}`, page, "Open the quiz in Canvas");
-}
-
 /** `oneOfMany`: sent in a run of several, so its report doesn't wait for a click unless something is left to do. */
 type OneOfMany = { oneOfMany?: boolean };
 
@@ -256,13 +249,14 @@ export const useUpdateQuizInCanvasMutation = () => {
  * does (see sendingOneQuestion), with Update in Canvas's safeguards: it
  * refuses to change the point total students who started were scored out
  * of, asks first if students have started, and on a published quiz presses
- * Canvas's "Save it now", or says that it still needs clicking.
+ * Canvas's "Save it now", or says that it still needs clicking. Says nothing
+ * when all went well.
  */
 export const useSendQuestionToCanvasMutation = () => {
   const { data: settings } = useLocalCourseSettingsQuery();
   const queryClient = useQueryClient();
   const prepareImages = usePrepareImagesForCanvas();
-  const commitAfterPublish = useCommitAfterPublish();
+  const commitPublished = useCommitPublished();
   const saveItNow = useSaveItNow();
   return useMutation({
     mutationFn: async ({ quiz, canvasQuiz, row, canvasQuestions }: { quiz: LocalQuiz; canvasQuiz: CanvasQuiz; row: { local?: number; canvas?: number }; canvasQuestions: CanvasQuizQuestion[] }) => {
@@ -282,13 +276,14 @@ export const useSendQuestionToCanvasMutation = () => {
       await canvasQuizService.sendQuestion(settings.canvasId, canvasQuiz.id, quiz, publishSettings, sending, canvasQuestions);
       const saved = canvasQuiz.published ? await saveItNow(canvasQuiz.id) : undefined;
       await rereadQuestions(queryClient, settings.canvasId, canvasQuiz.id);
-      const sent = `Sent to Canvas: ${what} in "${quiz.name}".`;
-      if (saved) announcePublishedQuestions(sent, saved, settings.canvasId, canvasQuiz.id);
-      else toast.success(sent);
+      // the comparison shows that it was sent; only what it can't show is said
+      const page = quizPage(settings.canvasId, canvasQuiz.id);
+      const unsaid = leftUnsaid(`Sent to Canvas: ${what} in "${quiz.name}".`, saved, await commitPublished(`quiz "${quiz.name}"`));
+      if (unsaid.saveItNow) showActionNeededToast(unsaid.saveItNow, page, "Open the quiz in Canvas");
+      // a warning left up by an earlier try no longer holds
+      else toast.dismiss(page);
+      if (unsaid.error) showErrorToast(unsaid.error);
       return true;
-    },
-    onSuccess: (sent, { quiz }) => {
-      if (sent) commitAfterPublish(`quiz "${quiz.name}"`);
     },
     onError: (error) => showErrorToast(error.message),
   });
