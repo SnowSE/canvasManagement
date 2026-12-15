@@ -49,14 +49,14 @@ export function showStepToast(id: string, title: string, at: number, of: number,
   );
 }
 
-// What an operation shown by showStepToast ended as, in its place. A warning is logged as an error is.
-// `stays`: until clicked.
+// What an operation shown by showStepToast ended as, in its place. `stays`: until clicked, as a warning always does.
 export function showReportToast(id: string, text: string, { warning = false, stays = true } = {}) {
-  if (warning) {
-    reportBrowserError(shownAsError, text);
-    toast(text, { id, icon: "⚠️", duration: Infinity });
-  } else toast.success(text, { id, duration: stays ? Infinity : 8_000 });
+  if (warning) toast(text, { id, icon: "⚠️", duration: Infinity });
+  else toast.success(text, { id, duration: stays ? Infinity : 8_000 });
 }
+
+/** For a failure told inside a report: logged as an error toast's is. */
+export const logShownError = (message: string) => reportBrowserError(shownAsError, message);
 
 export const MyToaster = () => {
 

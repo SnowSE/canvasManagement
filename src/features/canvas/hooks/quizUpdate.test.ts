@@ -1,0 +1,53 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QuizUpdateCalls, quizUpdateSteps, updateQuizInSteps } from "./quizUpdate";
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+// every call answers after a fixed time on a faked clock, and says when it started and ended
+const run = async (over: Partial<QuizUpdateCalls<string>> = {}, published = true) => {
+  const log: string[] = [];
+  const began = Date.now();
+  const taking = <T,>(name: string, ms: number, value: T) => () => {
+    log.push(`${name} at ${Date.now() - began}`);
+    return new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+  };
+  const calls: QuizUpdateCalls<string> = {
+    check: taking("check", 200, "checked"),
+    update: taking("update", 3000, { needsSaveInCanvas: published, changes: "1 question replaced" }),
+    saveItNow: taking("save", 2000, { saved: true as const }),
+    rereadQuestions: taking("questions", 1800, undefined),
+    rereadQuiz: taking("quiz", 300, undefined),
+    place: taking("place", 100, "Moved it."),
+    commit: taking("commit", 500, { message: "Committed abc.", failed: false }),
+    ...over,
+  };
+  const steps: string[] = [];
+  const updating = updateQuizInSteps("Quiz 1", calls, (name) => steps.push(name)).then((report) => ({ report, took: Date.now() - began }));
+  await vi.runAllTimersAsync();
+  return { ...(await updating), log, steps };
+};
+
+describe("updating a quiz in Canvas", () => {
+  it("says its five steps in order and ends in one report of all of it", async () => {
+    const { report, steps } = await run();
+    expect(steps).toEqual([...quizUpdateSteps]);
+    expect(report).toEqual({ text: 'Updated "Quiz 1" in Canvas: settings, and 1 question replaced. Students get the new questions from now on. Moved it. Committed abc.' });
+  });
+  it("reads the questions back while Save it now runs, and the quiz only after the save", async () => {
+    const { log, took } = await run();
+    expect(log).toEqual(["check at 0", "update at 200", "save at 3200", "questions at 3200", "place at 5200", "quiz at 5200", "commit at 5500"]);
+    expect(took).toBe(6000);
+  });
+  it("does not press Save it now on an unpublished quiz, and says students get the questions on publishing", async () => {
+    const { log, report } = await run({}, false);
+    expect(log.some((l) => l.startsWith("save"))).toBe(false);
+    expect(report?.text).toContain("Students will get them when you publish.");
+  });
+  it("stops with nothing sent and no report when the check says not to go on", async () => {
+    const { report, log, steps } = await run({ check: async () => undefined });
+    expect(report).toBeUndefined();
+    expect(log).toEqual([]);
+    expect(steps).toEqual([quizUpdateSteps[0]]);
+  });
+});

@@ -2,7 +2,7 @@ import type { Saved } from "../services/saveItNow";
 
 export type Committed = { message: string; failed: boolean } | undefined;
 /** What to tell the user once something was sent to Canvas, and what of it is left for them to do. */
-export type SendReport = { text: string; left?: "save it now" | "commit" };
+export type SendReport = { text: string; left?: "save it now" | "commit"; commitFailure?: string };
 
 export const studentsGetNew = "Students get the new questions from now on.";
 export const studentsGetOld = (stopped: string) =>
@@ -11,5 +11,6 @@ export const studentsGetOld = (stopped: string) =>
 /** One report of a send: what was done, then each thing that followed from it, in the order it happened. */
 export const sendReport = (did: string, { saved, also = [], committed }: { saved?: Saved; also?: (string | false | undefined)[]; committed?: Committed }): SendReport => ({
   text: [did, saved && (saved.saved ? studentsGetNew : studentsGetOld(saved.stopped)), ...also, committed?.message].filter(Boolean).join(" "),
-  left: saved?.saved === false ? "save it now" : committed?.failed ? "commit" : undefined,
+  ...(saved?.saved === false ? { left: "save it now" as const } : committed?.failed ? { left: "commit" as const } : {}),
+  ...(committed?.failed ? { commitFailure: committed.message } : {}),
 });
