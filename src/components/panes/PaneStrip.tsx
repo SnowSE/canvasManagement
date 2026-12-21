@@ -26,7 +26,7 @@ const writePaneDoc = (json: string) => {
 };
 import { closePanes, collapsePanes, Effect, fit, fitAsked, growOrShrink, Layout, Limits, maximize, openPanes, gainsFromAsked, roomOf, rowAsked, windowGain } from "./cascade";
 import { measureLayout } from "./measureRow";
-import { isShown, paneActions, PaneDoc, paneDocKey, PaneSpec, PaneView, freeId, parseDoc, showingPane, viewOf, viewPanes } from "./paneStore";
+import { defaultsIfNoneOpen, isShown, paneActions, PaneDoc, paneDocKey, PaneSpec, PaneView, freeId, parseDoc, showingPane, viewOf, viewPanes } from "./paneStore";
 import { showWidths } from "./useEdgeDrag";
 
 /**
@@ -193,6 +193,15 @@ export function PaneStrip({
   const gainsFrom = useCallback((width: number) => {
     windowWidth.current = width;
   }, []);
+  // once, when the panes are known: a remembered layout with none of them open starts from the defaults
+  const started = useRef(false);
+  useLayoutEffect(() => {
+    if (started.current || narrow || !hydrated || !specs.length) return;
+    started.current = true;
+    const doc = parseDoc(readPaneDoc());
+    const starting = defaultsIfNoneOpen(specs, doc);
+    if (starting !== doc) update(() => starting);
+  });
   // the row fitted to its room after every change to the layout or the window, not while a drag shows what it would do (see fit)
   useLayoutEffect(() => {
     if (narrow || !hydrated || previewing) return;

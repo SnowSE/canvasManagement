@@ -92,6 +92,19 @@ export function viewPanes(specs: PaneSpec[], doc: PaneDoc, hydrated: boolean): P
 
 export const isShown = (pane: PaneView) => !pane.hidden && !pane.collapsed;
 
+/**
+ * The document as a page should start from it: when it leaves none of the page's panes open, with those
+ * panes open, closed and collapsed as they are by default (their widths kept, what was pushed aside forgotten).
+ */
+export function defaultsIfNoneOpen(specs: PaneSpec[], doc: PaneDoc): PaneDoc {
+  if (!specs.length || viewPanes(specs, doc, true).some(isShown)) return doc;
+  const asByDefault = specs.map(({ id }) => {
+    const { hidden: _hidden, collapsed: _collapsed, ...kept } = doc.panes?.[id] ?? {};
+    return [id, kept];
+  });
+  return { ...doc, panes: { ...doc.panes, ...Object.fromEntries(asByDefault) }, displaced: [] };
+}
+
 /** The view a pane shows: its id up to the `#` that numbers a copy (`editor#2` shows the editor). */
 export const viewOf = (id: string) => id.split("#")[0];
 

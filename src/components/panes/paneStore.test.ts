@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { maxRuleShare, movePane, paneActions, PaneSpec, parseDoc, showingPane, viewOf, viewPanes, widthRule } from "./paneStore";
+import { defaultsIfNoneOpen, isShown, maxRuleShare, movePane, paneActions, PaneSpec, parseDoc, showingPane, viewOf, viewPanes, widthRule } from "./paneStore";
 
 const spec = (id: string, extra: Partial<PaneSpec> = {}): PaneSpec => ({
   hiddenByDefault: false,
@@ -35,6 +35,37 @@ describe("viewPanes", () => {
   it("reads a broken document as empty", () => {
     expect(parseDoc("{not json")).toEqual({});
     expect(parseDoc(null)).toEqual({});
+  });
+});
+
+describe("defaultsIfNoneOpen", () => {
+  const open = (doc: Parameters<typeof viewPanes>[1]) => viewPanes(specs, defaultsIfNoneOpen(specs, doc), true).filter(isShown).map((v) => v.id);
+
+  it("a remembered layout with every pane collapsed or closed opens the panes that are open by default, at their remembered widths", () => {
+    const collapsed = Object.fromEntries(ids.map((id) => [id, { collapsed: true, width: 333 }]));
+    expect(open({ panes: collapsed })).toEqual(["calendar", "modules", "editor", "preview"]);
+    expect(defaultsIfNoneOpen(specs, { panes: collapsed }).panes?.calendar).toEqual({ width: 333 });
+    expect(open({ panes: Object.fromEntries(ids.map((id) => [id, { hidden: true }])) })).toEqual(["calendar", "modules", "editor", "preview"]);
+  });
+
+  it("forgets what was pushed aside to make that layout, and keeps the order", () => {
+    const doc = defaultsIfNoneOpen(specs, { order: ["preview"], panes: { calendar: { collapsed: true }, modules: { hidden: true }, editor: { hidden: true }, preview: { hidden: true } }, displaced: [{ kind: "collapsed", id: "calendar" }] as never });
+    expect(doc.displaced).toEqual([]);
+    expect(doc.order).toEqual(["preview"]);
+  });
+
+  it("leaves a layout with a pane open as it is, and one read before any pane is known", () => {
+    const doc = { panes: { calendar: { collapsed: true }, modules: { collapsed: true }, preview: { collapsed: true } } };
+    expect(defaultsIfNoneOpen(specs, doc)).toBe(doc);
+    const none = { panes: Object.fromEntries(ids.map((id) => [id, { hidden: true }])) };
+    expect(defaultsIfNoneOpen([], none)).toBe(none);
+  });
+
+  it("looks only at the panes of this page: one open that the page doesn't have doesn't count", () => {
+    const page = specs.filter((s) => s.id !== "editor");
+    const doc = { panes: { ...Object.fromEntries(ids.map((id) => [id, { collapsed: true }])), editor: { collapsed: false } } };
+    expect(viewPanes(page, defaultsIfNoneOpen(page, doc), true).filter(isShown).map((v) => v.id)).toEqual(["calendar", "modules", "preview"]);
+    expect(defaultsIfNoneOpen(page, doc).panes?.editor).toEqual({ collapsed: false });
   });
 });
 

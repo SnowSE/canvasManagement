@@ -428,6 +428,23 @@ time("quiz questions one at a time");
 
 time("small window");
 
+// a layout remembered with nothing open (every pane collapsed or closed) starts from the default panes
+{
+  const { ctx, page } = await newPage();
+  await ctx.addInitScript(() => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    localStorage.setItem("panes", JSON.stringify({ panes: { help: { hidden: true }, modules: { collapsed: true }, calendar: { hidden: true } } }));
+  });
+  await page.goto(`${base}/course/Walkthrough`, { waitUntil: "load" });
+  const width = (id) => page.evaluate((id) => document.querySelector(`[data-pane='${id}']`)?.getBoundingClientRect().width ?? 0, id);
+  const opened = await waitFor(page, async () => (await width("modules")) > 100 && (await width("calendar")) > 100);
+  check("a remembered layout with every pane collapsed or closed starts from the default panes", opened !== undefined, `modules ${await width("modules")}, calendar ${await width("calendar")}`);
+  await ctx.close();
+}
+
+time("empty layout");
+
 // the home page's Edit Mode: a second course in the same term, moved above the first
 {
   const storage = `${course}/..`;
