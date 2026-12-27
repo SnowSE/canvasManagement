@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { useTRPC } from "@/services/serverFunctions/trpcClient";
 import { useCourseContext } from "@/app/course/[courseName]/context/courseContext";
 import { showErrorToast } from "@/app/MyToaster";
+import { reportBrowserError } from "@/features/local/errorLog/reportBrowserError";
 import { getErrorMessage } from "@/services/utils/queryClient";
 import { CourseItemType } from "@/features/local/course/courseItemTypes";
 
@@ -69,7 +70,8 @@ export const useCommitAfterPublish = () => {
   const queryClient = useQueryClient();
   const commit = useGitCommitMutation();
 
-  return async (published: string) => {
+  /** `quiet`: the caller says how it went, from the answer (none when there was nothing to commit). */
+  return async (published: string, quiet = false): Promise<{ message: string; failed: boolean } | undefined> => {
     try {
       const { status, commitOnPublish } = await queryClient.fetchQuery({
         ...trpc.git.status.queryOptions(courseName),
@@ -80,9 +82,14 @@ export const useCommitAfterPublish = () => {
       const [, ...body] = status.suggestedMessage.split("\n");
       const message = `${courseName}: publish ${published} to Canvas\n${body.join("\n")}`;
       const sha = await commit.mutateAsync({ courseName, message });
-      toast.success(`Committed ${sha}: publish ${published}`, { duration: 4000 });
+      const committed = `Committed ${sha}: publish ${published}`;
+      if (!quiet) toast.success(committed, { duration: 4000 });
+      return { message: committed, failed: false };
     } catch (e) {
-      showErrorToast(`Published, but the commit afterwards failed: ${getErrorMessage(e)}`);
+      const message = `Published, but the commit afterwards failed: ${getErrorMessage(e)}`;
+      if (quiet) reportBrowserError("Shown as an error message", message);
+      else showErrorToast(message);
+      return { message, failed: true };
     }
   };
 };

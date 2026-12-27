@@ -30,6 +30,23 @@ export function showActionNeededToast(message: string, href: string, linkText: s
   );
 }
 
+// One toast for an operation of several steps: each step replaces the last under `id`, and so does the outcome.
+export function showStepToast(id: string, title: string, at: number, of: number, step: string) {
+  toast.loading(
+    <span className="block w-full text-start">
+      <span className="block">{title}</span>
+      <span className="block text-sm text-slate-400">
+        Step {at} of {of}: {step}
+      </span>
+      <span className="mt-1 block h-1 rounded bg-slate-700">
+        <span className="block h-1 rounded bg-sky-400" style={{ width: `${((at - 0.5) / of) * 100}%` }} />
+      </span>
+    </span>,
+    // a step takes as long as it takes: without this the toaster's default would hide it mid-step
+    { id, duration: Infinity },
+  );
+}
+
 export const MyToaster = () => {
 
   return (
