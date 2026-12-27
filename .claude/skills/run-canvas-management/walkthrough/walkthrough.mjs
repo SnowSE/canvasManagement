@@ -296,6 +296,30 @@ time("into Canvas");
   await ctx.close();
 }
 
+{
+  // the quiz preview, taken as a student would: answers to click and type, kept over a reload, and the key out of sight
+  const { ctx, page } = await newPage();
+  const open = async () => {
+    await page.goto(`${base}/course/Walkthrough/modules/${M}/quiz/Quiz%201?panes=v`, { waitUntil: "load" });
+    await page.getByRole("button", { name: "Answer key" }).waitFor({ timeout: 20000 });
+  };
+  await open();
+  await page.getByRole("button", { name: "Take it, checked" }).click();
+  const answers = page.locator("button.text-start[aria-pressed]");
+  check("Take it, checked shows a quiz's answers to click and a box for its essay, with nothing said until one is answered", (await answers.count()) === 2 && (await page.locator("textarea").count()) === 1 && (await page.getByText(/^(right|not right)$/).count()) === 0, `answers ${await answers.count()}, boxes ${await page.locator("textarea").count()}`);
+  await answers.first().click();
+  await page.locator("textarea").fill("typed for the walkthrough");
+  const judged = await waitFor(page, async () => (await page.getByText(/^(right|not right)$/).count()) === 1, 5000);
+  check("…a clicked answer is judged, an essay is not", judged !== undefined, await page.getByText(/right of \d+ answered/).innerText().catch(() => ""));
+  await open();
+  check("…and the mode and the answers are still there after a reload", (await page.locator("button.text-start[aria-pressed=true]").count()) === 1 && (await page.locator("textarea").inputValue().catch(() => "")) === "typed for the walkthrough");
+  await page.getByRole("button", { name: "Reset answers" }).click();
+  await page.getByRole("button", { name: "Take it", exact: true }).click();
+  check("Reset answers clears them, and Take it says nothing of right or wrong", (await page.locator("button.text-start[aria-pressed=true]").count()) === 0 && (await page.getByText(/right of \d+ answered/).count()) === 0);
+  await page.getByRole("button", { name: "Answer key" }).click();
+  await ctx.close();
+}
+
 time("quiz questions one at a time");
 {
   // a small window still fits the item's editor and preview beside the modules
