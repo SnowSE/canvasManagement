@@ -44,6 +44,24 @@ describe("updating a quiz in Canvas", () => {
     expect(log.some((l) => l.startsWith("save"))).toBe(false);
     expect(report?.text).toContain("Students will get them when you publish.");
   });
+  it("still reports an update that went through when reading it back fails, with the save's outcome and the commit", async () => {
+    const down = () => Promise.reject(new Error("network down"));
+    const { report, log } = await run({ rereadQuestions: down, saveItNow: async () => ({ saved: false, stopped: "Canvas took too long" }) });
+    expect(report?.text).toContain('Updated "Quiz 1" in Canvas');
+    expect(report?.text).toContain("Students still get the old questions");
+    expect(report?.text).toContain("Reading the questions back from Canvas failed (network down).");
+    expect(report?.text).toContain("Committed abc.");
+    expect(report?.left).toBe("save it now");
+    expect(log.at(-1)).toMatch(/^commit/);
+  });
+  it("and when placing it or reading the quiz fails: a report that stays, saying which, after the commit", async () => {
+    const { report, log } = await run({ place: () => Promise.reject(new Error("no such module")), rereadQuiz: () => Promise.reject("refused") });
+    expect(report?.text).toContain("Students get the new questions from now on.");
+    expect(report?.text).toContain("Placing it in its module failed (no such module).");
+    expect(report?.text).toContain("Reading the quiz back from Canvas failed (refused).");
+    expect(report?.left).toBe("a step");
+    expect(log.at(-1)).toMatch(/^commit/);
+  });
   it("stops with nothing sent and no report when the check says not to go on", async () => {
     const { report, log, steps } = await run({ check: async () => undefined });
     expect(report).toBeUndefined();

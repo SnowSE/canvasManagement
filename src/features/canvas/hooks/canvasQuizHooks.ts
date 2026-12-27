@@ -14,6 +14,7 @@ import toast from "react-hot-toast";
 import { byId, merge, remove, upsert } from "./cachedList";
 import { logShownError, showActionNeededToast, showErrorToast, showReportToast, showStepToast } from "@/app/MyToaster";
 import { leftUnsaid, sendReport, SendReport } from "./sendReport";
+import { getErrorMessage } from "@/services/utils/queryClient";
 import { QuizUpdateCalls, quizUpdateSteps, updateQuizInSteps } from "./quizUpdate";
 import { inSteps } from "@/components/inSteps";
 import { baseCanvasUrl } from "../services/canvasServiceUtils";
@@ -275,7 +276,8 @@ export const useSendQuestionToCanvasMutation = () => {
       }
       await canvasQuizService.sendQuestion(settings.canvasId, canvasQuiz.id, quiz, publishSettings, sending, canvasQuestions);
       const saved = canvasQuiz.published ? await saveItNow(canvasQuiz.id) : undefined;
-      await rereadQuestions(queryClient, settings.canvasId, canvasQuiz.id);
+      // it was sent whatever comes of reading it back: said last, after what is left to do
+      const unread = await rereadQuestions(queryClient, settings.canvasId, canvasQuiz.id).then(() => undefined, getErrorMessage);
       // the comparison shows that it was sent; only what it can't show is said
       const page = quizPage(settings.canvasId, canvasQuiz.id);
       const unsaid = leftUnsaid(`Sent to Canvas: ${what} in "${quiz.name}".`, saved, await commitPublished(`quiz "${quiz.name}"`));
@@ -283,6 +285,7 @@ export const useSendQuestionToCanvasMutation = () => {
       // a warning left up by an earlier try no longer holds
       else toast.dismiss(page);
       if (unsaid.error) showErrorToast(unsaid.error);
+      if (unread) showErrorToast(`Sent to Canvas, but reading the questions back failed: ${unread}`);
       return true;
     },
     onError: (error) => showErrorToast(error.message),

@@ -23,6 +23,13 @@ export type QuizUpdateCalls<Checked> = {
   commit: () => Promise<Committed>;
 };
 
+/** A step after the update, which went through whatever comes of this one: its value, or, failed, a sentence for the report. */
+const afterwards = <T,>(what: string, step: Promise<T>) =>
+  step.then(
+    (value) => ({ value, failed: undefined }),
+    (error: unknown) => ({ value: undefined, failed: `${what} failed (${error instanceof Error ? error.message : String(error)}).` }),
+  );
+
 /** Update in Canvas for a quiz, in order, saying each step as it starts. Its report, or nothing when cancelled at the check. */
 export async function updateQuizInSteps<Checked>(quizName: string, calls: QuizUpdateCalls<Checked>, step: (name: (typeof quizUpdateSteps)[number]) => void): Promise<SendReport | undefined> {
   step("checking what students have taken");
@@ -34,11 +41,11 @@ export async function updateQuizInSteps<Checked>(quizName: string, calls: QuizUp
 
   step("reading it back, saved for students if published");
   // together: the save leaves the questions as they read back
-  const [saved] = await Promise.all([needsSaveInCanvas ? calls.saveItNow() : undefined, calls.rereadQuestions()]);
+  const [saved, questions] = await Promise.all([needsSaveInCanvas ? calls.saveItNow() : undefined, afterwards("Reading the questions back from Canvas", calls.rereadQuestions())]);
 
   step("its place in its module");
   // the quiz read after the save, for the counts and points the save set
-  const [moved] = await Promise.all([calls.place(), calls.rereadQuiz()]);
+  const [placed, quiz] = await Promise.all([afterwards("Placing it in its module", calls.place()), afterwards("Reading the quiz back from Canvas", calls.rereadQuiz())]);
 
   step("committing the course's files");
   const committed = await calls.commit();
@@ -46,5 +53,5 @@ export async function updateQuizInSteps<Checked>(quizName: string, calls: QuizUp
   const updated = changes
     ? `Updated "${quizName}" in Canvas: settings, and ${changes}.`
     : `Updated "${quizName}" in Canvas: settings. Its questions already matched the file, so they were left alone.`;
-  return sendReport(updated, { saved, also: [!saved && changes && "Students will get them when you publish.", moved], committed });
+  return sendReport(updated, { saved, also: [!saved && changes && "Students will get them when you publish.", placed.value], failed: [questions.failed, placed.failed, quiz.failed], committed });
 }
