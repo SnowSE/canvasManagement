@@ -250,6 +250,9 @@ time("into Canvas");
   await move("Send Question 1 · multiple choice to Canvas").catch((e) => check("…the question's → sends it", false, e.message.slice(0, 120)));
   const sent = await waitFor(page, async () => (await canvasQuestion1()).includes("3 + 3"), 20000);
   check("→ sends that question alone to Canvas", sent !== undefined, await canvasQuestion1());
+  // the fake has no Save it now, and the app sends nothing of it to a fake: the try and its refusal are what show
+  const told = await waitFor(page, async () => /tried to save it for you but could not: this is a practice run/.test(await page.locator("body").innerText()), 10000);
+  check("…and on a published quiz it tries to save it for students, and says so when it could not", told !== undefined);
   const insync = await waitFor(page, async () => !(await differingRows()).some((r) => /Question/.test(r)), 20000);
   check("…after which Compare with Canvas shows the questions in sync", insync !== undefined, (await differingRows()).join(" | "));
   check("a question in sync keeps its arrows, to send or take its exact text anyway", (await page.getByRole("button", { name: "Pull Question 1 · multiple choice from Canvas" }).count()) === 1 && (await page.getByRole("button", { name: "Send Question 1 · multiple choice to Canvas" }).count()) === 1);
