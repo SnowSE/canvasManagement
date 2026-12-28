@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QuizUpdateCalls, quizUpdateSteps, updateQuizInSteps } from "./quizUpdate";
+import { QuizUpdateCalls, quizUpdateSteps, savedAndReadBack, updateQuizInSteps } from "./quizUpdate";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -67,5 +67,24 @@ describe("updating a quiz in Canvas", () => {
     expect(report).toBeUndefined();
     expect(log).toEqual([]);
     expect(steps).toEqual([quizUpdateSteps[0]]);
+  });
+});
+
+describe("after a quiz's questions changed in Canvas", () => {
+  const after = <T,>(ms: number, value: T) => () => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+  const timed = async (published: boolean, rereadQuestions: () => Promise<unknown> = after(1800, undefined)) => {
+    const began = Date.now();
+    const both = savedAndReadBack(published, { saveItNow: after(2000, { saved: true as const }), rereadQuestions }).then((got) => ({ got, took: Date.now() - began }));
+    await vi.runAllTimersAsync();
+    return both;
+  };
+  it("a published quiz is saved for students while its questions are read back: the wait is the longer of the two", async () => {
+    expect(await timed(true)).toEqual({ got: [{ saved: true }, { value: undefined, failed: undefined }], took: 2000 });
+  });
+  it("an unpublished one is only read back", async () => {
+    expect(await timed(false)).toEqual({ got: [undefined, { value: undefined, failed: undefined }], took: 1800 });
+  });
+  it("a read back that fails is a sentence beside the save's outcome, not an error", async () => {
+    expect((await timed(true, () => Promise.reject(new Error("Canvas is down")))).got).toEqual([{ saved: true }, { value: undefined, failed: "Reading the questions back from Canvas failed (Canvas is down)." }]);
   });
 });
