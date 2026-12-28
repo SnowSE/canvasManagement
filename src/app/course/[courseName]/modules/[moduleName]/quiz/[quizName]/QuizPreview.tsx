@@ -39,7 +39,7 @@ export default function QuizPreview({
   );
   useEffect(() => practice.setPicks(answered.kept, answered.picks), [answered]);
   const keys = useMemo(() => questionKeys(quiz.questions), [quiz.questions]);
-  const verdicts = quiz.questions.map((q, i) => verdict(q, picks, keys[i]));
+  const verdicts = mode === "check" ? quiz.questions.map((q, i) => verdict(q, picks, keys[i])) : [];
   return (
     <div style={{ overflow: "scroll", height: "100%" }}>
       <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
@@ -129,7 +129,11 @@ export default function QuizPreview({
                 </div>
               )}
               <div className={question.group ? "ms-4" : ""}>
-                <QuizQuestionPreview question={question} number={i + 1} answersKey={keys[i]} mode={mode} shuffle={quiz.shuffleAnswers} picks={picks} pick={pick} />
+                {mode === "key" ? (
+                  <QuizQuestionPreview question={question} number={i + 1} />
+                ) : (
+                  <QuizQuestionTaken question={question} number={i + 1} answersKey={keys[i]} shuffle={quiz.shuffleAnswers} right={verdicts[i]} picks={picks} pick={pick} />
+                )}
               </div>
             </div>
           );
@@ -151,21 +155,10 @@ export default function QuizPreview({
 function QuizQuestionPreview({
   question,
   number,
-  answersKey,
-  mode,
-  shuffle,
-  picks,
-  pick,
 }: {
   question: LocalQuizQuestion;
   number: number;
-  answersKey: string;
-  mode: PracticeMode;
-  shuffle: boolean;
-  picks: Picks;
-  pick: (change: (picks: Picks) => Picks) => void;
 }) {
-  if (mode !== "key") return <QuizQuestionTaken question={question} number={number} answersKey={answersKey} shuffle={shuffle} right={mode === "check" ? verdict(question, picks, answersKey) : undefined} picks={picks} pick={pick} />;
   return (
     <div className="rounded bg-slate-900 px-2">
       <div className="flex flex-row justify-between text-slate-400">
