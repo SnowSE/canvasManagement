@@ -152,7 +152,8 @@ export default function QuizPreview({
   );
 }
 
-function QuizQuestionPreview({
+// drawn again only when its question changes: an edit to one question leaves the others' markdown alone
+const QuizQuestionPreview = memo(function QuizQuestionPreview({
   question,
   number,
 }: {
@@ -311,7 +312,7 @@ function QuizQuestionPreview({
       )}
     </div>
   );
-}
+});
 
 /** A question as it is taken: answers to click and nothing of its key; `right` says how it was answered, when that is shown. */
 type Taken = { question: LocalQuizQuestion; number: number; answersKey: string; shuffle: boolean; right?: boolean; picks: Picks; pick: (change: (picks: Picks) => Picks) => void };
