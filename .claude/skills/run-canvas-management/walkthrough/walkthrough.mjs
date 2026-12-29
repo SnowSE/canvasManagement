@@ -250,6 +250,9 @@ time("into Canvas");
   await move("Send Question 1 · multiple choice to Canvas").catch((e) => check("…the question's → sends it", false, e.message.slice(0, 120)));
   const sent = await waitFor(page, async () => (await canvasQuestion1()).includes("3 + 3"), 20000);
   check("→ sends that question alone to Canvas", sent !== undefined, await canvasQuestion1());
+  // the fake has no Save it now, and the app sends nothing of it to a fake: the try and its refusal are what show
+  const told = await waitFor(page, async () => /tried to save it for you but could not: this is a practice run/.test(await page.locator("body").innerText()), 10000);
+  check("…and on a published quiz it tries to save it for students, and says so when it could not", told !== undefined);
   const insync = await waitFor(page, async () => !(await differingRows()).some((r) => /Question/.test(r)), 20000);
   check("…after which Compare with Canvas shows the questions in sync", insync !== undefined, (await differingRows()).join(" | "));
   check("a question in sync keeps its arrows, to send or take its exact text anyway", (await page.getByRole("button", { name: "Pull Question 1 · multiple choice from Canvas" }).count()) === 1 && (await page.getByRole("button", { name: "Send Question 1 · multiple choice to Canvas" }).count()) === 1);
@@ -293,6 +296,30 @@ time("into Canvas");
   const updated = await waitFor(page, async () => (await canvas("__state")).questions[(await canvas("__state")).quizzes.find((q) => q.title === "Quiz 1").id].some((q) => q.question_text.includes("1 + 5")), 30000);
   const insync = await waitFor(page, async () => (await needSync()) === 0, 30000);
   check("after Update in Canvas the module list shows it in sync, without Compare with Canvas being opened", updated !== undefined && insync !== undefined, `Canvas updated after ${updated} ms; need sync: ${await needSync()}`);
+  await ctx.close();
+}
+
+{
+  // the quiz preview, taken as a student would: answers to click and type, kept over a reload, and the key out of sight
+  const { ctx, page } = await newPage();
+  const open = async () => {
+    await page.goto(`${base}/course/Walkthrough/modules/${M}/quiz/Quiz%201?panes=v`, { waitUntil: "load" });
+    await page.getByRole("button", { name: "Answer key" }).waitFor({ timeout: 20000 });
+  };
+  await open();
+  await page.getByRole("button", { name: "Take it, checked" }).click();
+  const answers = page.locator("button.text-start[aria-pressed]");
+  check("Take it, checked shows a quiz's answers to click and a box for its essay, with nothing said until one is answered", (await answers.count()) === 2 && (await page.locator("textarea").count()) === 1 && (await page.getByText(/^(right|not right)$/).count()) === 0, `answers ${await answers.count()}, boxes ${await page.locator("textarea").count()}`);
+  await answers.first().click();
+  await page.locator("textarea").fill("typed for the walkthrough");
+  const judged = await waitFor(page, async () => (await page.getByText(/^(right|not right)$/).count()) === 1, 5000);
+  check("…a clicked answer is judged, an essay is not", judged !== undefined, await page.getByText(/right of \d+ answered/).innerText().catch(() => ""));
+  await open();
+  check("…and the mode and the answers are still there after a reload", (await page.locator("button.text-start[aria-pressed=true]").count()) === 1 && (await page.locator("textarea").inputValue().catch(() => "")) === "typed for the walkthrough");
+  await page.getByRole("button", { name: "Reset answers" }).click();
+  await page.getByRole("button", { name: "Take it", exact: true }).click();
+  check("Reset answers clears them, and Take it says nothing of right or wrong", (await page.locator("button.text-start[aria-pressed=true]").count()) === 0 && (await page.getByText(/right of \d+ answered/).count()) === 0);
+  await page.getByRole("button", { name: "Answer key" }).click();
   await ctx.close();
 }
 

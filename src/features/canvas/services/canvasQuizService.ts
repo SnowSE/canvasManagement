@@ -564,10 +564,8 @@ export const canvasQuizService = {
    * answered; Canvas does not regrade them.
    *
    * On a published quiz, students keep getting the old questions until
-   * someone clicks "Save it now" on the quiz page in Canvas. No API call can
-   * do that: Canvas rebuilds what students see only when the published state
-   * changes (unpublish + publish, which also sends students "assignment
-   * created" notifications) or its web form is saved.
+   * "Save it now" on the quiz page in Canvas is pressed: `needsSaveInCanvas`
+   * tells the caller.
    */
   /** Only these fields of the quiz, as quizSettingsForCanvas has them: a row sent on its own (see sendToCanvas). */
   async sendFields(canvasCourseId: number, canvasQuizId: number, fields: Record<string, unknown>) {
@@ -583,36 +581,26 @@ export const canvasQuizService = {
     {
       canvasAssignmentGroupId,
       canvasLinkTargets,
-      onStep = () => {},
       planQuestions = replaceAll(localQuiz),
     }: {
       canvasAssignmentGroupId?: number;
       canvasLinkTargets?: CanvasLinkTargets;
-      onStep?: (step: string) => void;
       /** What to do with each question; see planQuestionUpdates. By default, replace them all. */
       planQuestions?: (canvasQuestions: CanvasQuizQuestion[]) => QuestionPlanRow[];
     } = {}
   ) {
     const url = `${canvasApi}/courses/${canvasCourseId}/quizzes/${canvasQuizId}`;
 
-    onStep("Updating quiz settings");
-    const { data: canvasQuiz } = await axiosClient.put<CanvasQuiz>(url, {
-      quiz: quizSettingsForCanvas(
-        localQuiz,
-        settings,
-        canvasAssignmentGroupId,
-        canvasLinkTargets
-      ),
-    });
-
-    const oldQuestions = await canvasQuizService.getQuizQuestions(
-      canvasCourseId,
-      canvasQuizId
-    );
+    // together: neither needs the other's answer
+    const [{ data: canvasQuiz }, oldQuestions] = await Promise.all([
+      axiosClient.put<CanvasQuiz>(url, {
+        quiz: quizSettingsForCanvas(localQuiz, settings, canvasAssignmentGroupId, canvasLinkTargets),
+      }),
+      canvasQuizService.getQuizQuestions(canvasCourseId, canvasQuizId),
+    ]);
     const plan = planQuestions(oldQuestions);
     if (plan.every((r) => r.same && !r.moved)) {
       // touching them anyway would leave a published quiz needing Save it now
-      onStep("Questions already match the file");
       return { plan, needsSaveInCanvas: false, quiz: asListed(canvasQuiz) };
     }
 
@@ -622,7 +610,6 @@ export const canvasQuizService = {
       localQuiz.questions.some((q) => q.group) ||
       oldQuestions.some((q) => q.quiz_group_id)
     ) {
-      onStep(`Removing ${oldQuestions.length} questions from Canvas`);
       await Promise.all(
         oldQuestions.map((q) => rateLimitAwareDelete(`${url}/questions/${q.id}`))
       );
@@ -632,10 +619,8 @@ export const canvasQuizService = {
       await Promise.all(
         oldGroupIds.map((id) => rateLimitAwareDelete(`${url}/groups/${id}`))
       );
-      onStep(`Adding ${localQuiz.questions.length} questions from the file`);
       await createQuizQuestions(canvasCourseId, canvasQuizId, localQuiz, settings);
     } else {
-      onStep("Updating the questions that differ");
       // a changed question is replaced, not edited: only a question that is
       // exactly the same keeps its Canvas id (and its statistics, regrades)
       const kept = (r: QuestionPlanRow) => r.canvas !== undefined && r.same;
@@ -668,8 +653,8 @@ export const canvasQuizService = {
         canvasQuizId,
         inFileOrder.map((question, position) => ({ question, position }))
       );
-      // a question moved changes no total
-      if (plan.some((r) => !r.same)) await recount(url);
+      // a question moved changes no total; see recount for a published quiz
+      if (!canvasQuiz.published && plan.some((r) => !r.same)) await recount(url);
     }
 
     return { plan, needsSaveInCanvas: canvasQuiz.published === true, quiz: asListed(canvasQuiz) };

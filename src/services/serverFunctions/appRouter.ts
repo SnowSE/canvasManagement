@@ -10,6 +10,7 @@ import { quizRouter } from "../../features/local/quizzes/quizRouter";
 import { settingsRouter } from "../../features/local/course/settingsRouter";
 import { moduleRouter } from "@/features/local/modules/moduleRouter";
 import { canvasFileRouter } from "@/features/canvas/services/canvasFileRouter";
+import { canvasQuizRouter } from "@/features/canvas/services/canvasQuizRouter";
 import { courseRouter } from "@/features/local/course/courseRouter";
 import { classroom50Router } from "@/features/local/classroom50/classroom50Router";
 import { versionRouter } from "@/features/local/version/versionRouter";
@@ -30,6 +31,7 @@ export const trpcAppRouter = router({
   file: fileRouter,
   directories: directoriesRouter,
   canvasFile: canvasFileRouter,
+  canvasQuiz: canvasQuizRouter,
   globalSettings: globalSettingsRouter,
   classroom50: classroom50Router,
   version: versionRouter,

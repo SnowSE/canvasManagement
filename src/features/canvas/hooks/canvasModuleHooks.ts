@@ -156,15 +156,16 @@ export const useAddToCanvasModule = () => {
 /**
  * For Update in Canvas: makes the Canvas module named after an item's folder
  * the only one holding it, so moving a file to another module moves it in
- * Canvas too. Answers how the item was placed.
+ * Canvas too. Answers how the item was placed, and in `changed` what that
+ * changed in Canvas, for the caller to say.
  */
-export const usePlaceInCanvasModule = () => {
+export const usePlacedInCanvasModule = () => {
   const { data: settings } = useLocalCourseSettingsQuery();
   const queryClient = useQueryClient();
   const moduleIdByName = useCanvasModuleIdByName();
   const positionIn = usePositionInCanvasModule();
   const refreshModules = useRefreshCanvasModules();
-  return async (moduleName: string, item: ModuleItemContent) => {
+  return async (moduleName: string, item: ModuleItemContent): Promise<{ placed: "already" | "moved" | "added"; changed?: string }> => {
     // the modules as last read holding the item in its module and no other:
     // nothing to do, and nothing to ask Canvas (a module changed in Canvas
     // since shows after Reload Canvas Data, like any other change made there)
@@ -172,7 +173,7 @@ export const usePlaceInCanvasModule = () => {
       canvasCourseModuleKeys.modulesWithItems(settings.canvasId)
     );
     const holding = lastRead && modulesHolding(lastRead, item);
-    if (holding?.length === 1 && holding[0].name === moduleName) return "already";
+    if (holding?.length === 1 && holding[0].name === moduleName) return { placed: "already" };
     const moduleId = await moduleIdByName(moduleName);
     const { placed, removed, modules } = await canvasModuleService.placeInModule(
       settings.canvasId,
@@ -187,8 +188,17 @@ export const usePlaceInCanvasModule = () => {
       removed > 0 &&
         `removed it from ${removed} other module${removed === 1 ? "" : "s"}`,
     ].filter(Boolean);
-    if (changes.length > 0) toast.success(`In Canvas, ${changes.join(" and ")}: "${item.title}".`);
     await refreshModules(modules);
+    return { placed, changed: changes.length > 0 ? `In Canvas, ${changes.join(" and ")}: "${item.title}".` : undefined };
+  };
+};
+
+/** usePlacedInCanvasModule, saying what changed in a message of its own. Answers how the item was placed. */
+export const usePlaceInCanvasModule = () => {
+  const place = usePlacedInCanvasModule();
+  return async (moduleName: string, item: ModuleItemContent) => {
+    const { placed, changed } = await place(moduleName, item);
+    if (changed) toast.success(changed);
     return placed;
   };
 };

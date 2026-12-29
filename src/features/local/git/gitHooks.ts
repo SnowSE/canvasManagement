@@ -59,17 +59,17 @@ export const useSetCommitOnPublishMutation = () => {
 };
 
 /**
- * Call after something was published to Canvas: when "commit after
- * publishing" is on, commits the course's changes with a message saying what
- * was published.
+ * After something was published to Canvas: when "commit after publishing" is
+ * on, commits the course's changes with a message saying what was published.
+ * Answers how that went, for the caller to say; nothing when there was nothing to commit.
  */
-export const useCommitAfterPublish = () => {
+export const useCommitPublished = () => {
   const { courseName } = useCourseContext();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const commit = useGitCommitMutation();
 
-  return async (published: string) => {
+  return async (published: string): Promise<{ message: string; failed: boolean } | undefined> => {
     try {
       const { status, commitOnPublish } = await queryClient.fetchQuery({
         ...trpc.git.status.queryOptions(courseName),
@@ -80,10 +80,20 @@ export const useCommitAfterPublish = () => {
       const [, ...body] = status.suggestedMessage.split("\n");
       const message = `${courseName}: publish ${published} to Canvas\n${body.join("\n")}`;
       const sha = await commit.mutateAsync({ courseName, message });
-      toast.success(`Committed ${sha}: publish ${published}`, { duration: 4000 });
+      return { message: `Committed ${sha}: publish ${published}`, failed: false };
     } catch (e) {
-      showErrorToast(`Published, but the commit afterwards failed: ${getErrorMessage(e)}`);
+      return { message: `Published, but the commit afterwards failed: ${getErrorMessage(e)}`, failed: true };
     }
+  };
+};
+
+/** useCommitPublished, saying how it went in a message of its own. */
+export const useCommitAfterPublish = () => {
+  const commitPublished = useCommitPublished();
+  return async (published: string) => {
+    const committed = await commitPublished(published);
+    if (committed?.failed) showErrorToast(committed.message);
+    else if (committed) toast.success(committed.message, { duration: 4000 });
   };
 };
 

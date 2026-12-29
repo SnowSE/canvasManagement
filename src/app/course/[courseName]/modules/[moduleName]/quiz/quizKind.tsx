@@ -28,7 +28,7 @@ export const quizKind: ItemKindDef = {
     return ({ item, moduleName }) => {
       const quiz = item as LocalQuiz;
       const there = inCanvas?.find((q) => q.title === item.name);
-      return there ? update.mutateAsync({ quiz, canvasQuizId: there.id, moduleName }) : add.mutateAsync({ quiz, moduleName });
+      return there ? update.mutateAsync({ quiz, canvasQuizId: there.id, moduleName, oneOfMany: true }) : add.mutateAsync({ quiz, moduleName, oneOfMany: true });
     };
   },
   usePublish() {

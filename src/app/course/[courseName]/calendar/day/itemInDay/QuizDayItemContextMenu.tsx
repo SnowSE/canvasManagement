@@ -188,7 +188,7 @@ export const QuizDayItemContextMenu: FC<{
                   <button
                     onClick={handleUpdateCanvas}
                     disabled={updateInCanvasMutation.isPending}
-                    title="Pushes settings and, if any question differs, replaces the questions in Canvas with the file's. If it replaced them on a published quiz, click Save it now in Canvas afterwards so students get them. Warns first if students have started."
+                    title="Pushes settings and, if any question differs, replaces the questions in Canvas with the file's. If it replaced them on a published quiz, it saves the quiz for students as Save it now in Canvas does, or asks you to click that if it could not. Warns first if students have started."
                     className={`unstyled ${baseButtonClasses} ${normalButtonClass}`}
                   >
                     Update Canvas

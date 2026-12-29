@@ -54,7 +54,7 @@ export const stopped = (url: URL, status?: number) =>
   new Error(`Roll Call sign-in stopped at ${url.host}${url.pathname.replace(/[^/]{24,}/g, "…")}${status ? ` (${status})` : ""}`);
 
 /** Each site's cookies, given back to that site only. */
-function cookieJar() {
+export function cookieJar() {
   const byHost = new Map<string, Map<string, string>>();
   return {
     keep(host: string, response: Response) {
@@ -69,11 +69,11 @@ function cookieJar() {
   };
 }
 
-/** Asks, then follows redirects by GET, between Canvas and Roll Call only; returns where it came to rest. */
-async function follow(send: Send, jar: ReturnType<typeof cookieJar>, start: string, asked: Asked) {
+/** Asks, then follows redirects by GET, among `hosts` only (Canvas and Roll Call, unless told fewer); returns where it came to rest. */
+export async function follow(send: Send, jar: ReturnType<typeof cookieJar>, start: string, asked: Asked, hosts = [canvasHost, rollCallHost]) {
   let url = new URL(start);
   for (let hop = 0; hop < 12; hop++) {
-    if (url.protocol !== "https:" || (url.host !== canvasHost && url.host !== rollCallHost)) throw stopped(url);
+    if (url.protocol !== "https:" || !hosts.includes(url.host)) throw stopped(url);
     const response = await send(url.href, { ...asked, headers: { ...asked.headers, cookie: jar.of(url.host) } });
     jar.keep(url.host, response);
     const location = response.headers.get("location");
