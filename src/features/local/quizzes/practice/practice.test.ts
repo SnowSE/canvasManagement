@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { quizMarkdownUtils } from "../models/utils/quizMarkdownUtils";
+import { QuestionType } from "../models/localQuizQuestion";
 import { answerable, blanks, offered, ownAnswers, pickKey, practiceIn, prompts, questionKeys, verdict, withChoice, withTyped } from "./practice";
 
 const header = "LockAt: \nDueAt: 09/04/2026 23:59:00\nShuffleAnswers: true\nShowCorrectAnswers: false\nOneQuestionAtATime: false\nAssignmentGroup: Quizzes\nAllowedAttempts: 1\nDescription: \n---\n";
@@ -38,6 +39,18 @@ describe("taking a quiz in its preview", () => {
     expect(verdict(matching, { ...sun, [pickKey(matching, "earth")]: "planet" })).toBe(true);
     expect(verdict(matching, { ...sun, [pickKey(matching, "earth")]: "moon" })).toBe(false);
   });
+  it("a dropdown question offers each prompt its own group's options only, and is judged once every prompt has one", () => {
+    const answer = (text: string, matchedText: string, dropdownGroup: number) => ({ correct: text !== "", text, matchedText, dropdownGroup });
+    const dropdown = { ...matching, questionType: QuestionType.MULTIPLE_DROPDOWNS, matchDistractors: [], answers: [answer("First", "plan", 0), answer("", "guess", 0), answer("Then", "test", 1), answer("", "ship", 1)] };
+    expect(prompts(dropdown)).toEqual([
+      { text: "First", correct: "plan", options: ["guess", "plan"] },
+      { text: "Then", correct: "test", options: ["ship", "test"] },
+    ]);
+    expect([answerable(dropdown), blanks(dropdown)]).toEqual([true, []]);
+    const first = withTyped({}, pickKey(dropdown, "First"), "plan");
+    expect(verdict(dropdown, first)).toBeUndefined();
+    expect(verdict(dropdown, withTyped(first, pickKey(dropdown, "Then"), "test"))).toBe(true);
+  });
   it("answers stay with their question's text, so another question's are untouched and an edited question starts unanswered", () => {
     const picks = withChoice(withChoice({}, one, "6"), several, "2");
     expect(verdict({ ...one, text: "What is 3 + 3?" }, picks)).toBeUndefined();
@@ -64,7 +77,7 @@ describe("questions answered by typing", () => {
   });
   it("a number is right within the margin of an exact answer, or inside a range, ends included", () => {
     expect(["2.5", "2.6", "2.41", "2.7", "two"].map((t) => verdict(number, typed(number, t)))).toEqual([true, true, true, false, false]);
-    expect(["3", "5", "5.01"].map((t) => verdict(range, typed(range, t)))).toEqual([true, true, false]);
+    expect(["2.99", "3", " 5 ", "5.01"].map((t) => verdict(range, typed(range, t)))).toEqual([false, true, true, false]);
   });
   it("blanks are judged once each is filled, every one against its own accepted answers", () => {
     const color = typed(filled, "Red", "color");

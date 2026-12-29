@@ -39,8 +39,8 @@ export function blanks(question: LocalQuizQuestion): string[] {
 // as Canvas compares typed text: without regard to case or the spaces around it
 const same = (typed: string, accepted: string) => typed.trim().toLowerCase() === accepted.trim().toLowerCase();
 function numberIsRight(question: LocalQuizQuestion, typed: string) {
-  const value = Number(typed.trim());
-  if (typed.trim() === "" || Number.isNaN(value)) return false;
+  const value = Number(typed);
+  if (Number.isNaN(value)) return false;
   return question.answers.some((a) =>
     a.numericalAnswerType === "range_answer"
       ? value >= (a.numericAnswerRangeMin ?? NaN) && value <= (a.numericAnswerRangeMax ?? NaN)
@@ -92,7 +92,7 @@ export function withTyped(picks: Picks, key: string, value: string): Picks {
 
 /** The answers given to one question, as text: a question is drawn again only when these change. */
 export const ownAnswers = (question: LocalQuizQuestion, picks: Picks, key = question.text) =>
-  JSON.stringify(Object.entries(picks).filter(([k]) => k.startsWith(`${key}\n`)).sort(([a], [b]) => a.localeCompare(b)));
+  JSON.stringify(Object.entries(picks).filter(([k]) => k.startsWith(`${key}\n`)));
 
 /** Whether the question is answered rightly; undefined while it isn't answered (every prompt of a matching question chosen), or can't be here. */
 export function verdict(question: LocalQuizQuestion, picks: Picks, key = question.text): boolean | undefined {
